@@ -675,12 +675,12 @@ function roadDist(x, z){
 }
 /* на проезжей части? (вне «зебр» пешеходу тут нельзя) */
 function onRoad(x, z){
-  const [d] = roadDist(x, z); if (d <= H2 - .05) return true;
+  const [d, edge] = roadDist(x, z); if (edge && d <= edge.half - .05) return true;
   for (const n of nearNodes(x, z)){ if (n.deg === 1 && n.poly && inPoly(x, z, n.poly)) return true; if (n.tris) for (const t of n.tris) if (inPoly(x, z, t)) return true; }
   return false;
 }
 const onSlab = (x, z) => !onRoad(x, z);
-const onWalk = (x, z) => { if (onRoad(x, z)) return false; const [d] = roadDist(x, z); if (d < H2 + WALK) return true; for (const n of nearNodes(x, z)) if (n.wpoly && n.wpoly.some(p => inPoly(x, z, p))) return true; return false; };
+const onWalk = (x, z) => { if (onRoad(x, z)) return false; const [d, edge] = roadDist(x, z); if (edge && d < edge.half + WALK) return true; for (const n of nearNodes(x, z)) if (n.wpoly && n.wpoly.some(p => inPoly(x, z, p))) return true; return false; };
 function inPoly(x, z, p){ let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++){ const a = p[i], b = p[j]; if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; }
 const NGRID = new Map();
 function nearNodes(x, z){ return NGRID.get(okey(Math.floor(x / 64), Math.floor(z / 64))) || []; }
@@ -692,7 +692,7 @@ function genRoads(){
   /* улицы: ось-ломаная */
   for (const e of NET.e){
     const A = NODES[e.a], B = NODES[e.b], pts = [[A.x, A.z], ...e.mid, [B.x, B.z]];
-    const E = {id:EDGES.length, a:A, b:B, r:e.r, name:e.name, ring:e.ring, oneWay:e.oneWay, type:e.type, pts, cum:cumOf(pts)}; E.len = E.cum[E.cum.length - 1];
+    const E = {id:EDGES.length, a:A, b:B, r:e.r, name:e.name, ring:e.ring, oneWay:e.oneWay, half:e.r >= 2 || e.ring ? H2 : H2 / 1.5, type:e.type, pts, cum:cumOf(pts)}; E.len = E.cum[E.cum.length - 1];
     if (E.ring){ const m = ptAt(pts, E.cum, E.len / 2), rt = RT(dirAt(pts, E.cum, E.len / 2)); E.rs = Math.hypot(m[0] + rt[0] - RING.x, m[1] + rt[1] - RING.z) > Math.hypot(m[0] - RING.x, m[1] - RING.z) ? 1 : -1; }
     EDGES.push(E);
     A.arms.push({e:E, fwd:true, to:B, dir:V2.dir(pts[0], pts[1])});
@@ -710,7 +710,7 @@ function genRoads(){
       n.arms[i].gap = g;
       if (g < Math.PI - .05) r = Math.max(r, (H2 + WALK) / Math.tan(g / 2));   /* тротуар не налезает на соседнюю улицу */
     }
-    n.r = Math.min(M.maxR, r);
+    n.r = Math.min(M.maxR, r, ...n.arms.map(arm => arm.e.len * .4));
     n.ein = n.r + WALK + .8;
     n.arms.forEach(a => { a.zeb = n.deg >= 3 && !a.e.ring; a.zoff = n.arms.some(b => b.e.ring) && !a.e.ring ? M.ring.zoff : 0; a.ein = n.r + (a.zeb && !a.zoff ? WALK : 0) + .8; });   /* стоп-линия (за «зеброй», если она есть) */
     /* фазы светофора: самая «прямая» пара выездов — фаза 0, остальные — по направлению */
@@ -739,7 +739,7 @@ function genRoads(){
     const A = E.a, B = E.b, s0 = A.arms[E.ia].ein, s1 = E.len - B.arms[E.ib].ein;
     E.ok = s1 - s0 > 2; E.s0 = s0; E.s1 = s1;
     const mk = (from, to, fi, ti, base) => {
-      const pts = offset(base, E.ring ? 0 : LANE), cum = cumOf(pts);   /* кольцо — одна полоса по оси */
+      const pts = offset(base, E.ring ? 0 : E.half / 2), cum = cumOf(pts);   /* кольцо — одна полоса по оси */
       const L = {id:LANES.length, a:from, b:to, ai:fi, bi:ti, e:E, r:E.r, pts, cum, len:cum[cum.length - 1], cars:[]};
       LANES.push(L); from.out[fi] = L; to.in[ti] = L; return L;
     };
@@ -804,17 +804,26 @@ function armPt(n, k, s, d){
 }
 /* угол между выездом k (правая сторона) и k+1 (левая сторона) на расстоянии от оси dd */
 function cornerPts(n, k, dd, s){
-  const a = n.arms[k], b = n.arms[(k + 1) % n.deg], g = a.gap;
-  const P = armPt(n, k, s, dd), Q = armPt(n, (k + 1) % n.deg, s, -dd);
-  if (g < Math.PI - .05){
-    const bis = a.ang + g / 2, L = dd / Math.sin(g / 2), O = [n.x + Math.cos(bis) * L, n.z + Math.sin(bis) * L], out = [], N = 8;
-    for (let i = 0; i <= N; i++){ const t = i / N, u = 1 - t; out.push([u * u * P[0] + 2 * u * t * O[0] + t * t * Q[0], u * u * P[1] + 2 * u * t * O[1] + t * t * Q[1]]); }
-    return out;
+  const next = (k + 1) % n.deg, a = n.arms[k], b = n.arms[next];
+  const da = a.e.half + dd - H2, db = b.e.half + dd - H2;
+  const P = armPt(n, k, s, da), Q = armPt(n, next, s, -db);
+  // End tangents follow each approach. Limit the reach at acute, short junctions.
+  const reach = Math.min(s, V2.len(P,Q) * .5);
+  const C = [P[0]-a.dir[0]*reach,P[1]-a.dir[1]*reach];
+  const D = [Q[0]-b.dir[0]*reach,Q[1]-b.dir[1]*reach];
+  const curve = [];
+  for (let i=0;i<=12;i++){
+    const t=i/12, h=1-t;
+    curve.push([0,1].map(axis => h*h*h*P[axis]+3*h*h*t*C[axis]+3*h*t*t*D[axis]+t*t*t*Q[axis]));
   }
-  /* тупой угол: по дуге вокруг центра */
-  const a0 = a.ang + Math.PI / 2, out = [P], N = Math.max(2, Math.ceil((g - Math.PI) / .3));
-  for (let i = 0; i <= N; i++){ const t = a0 + (g - Math.PI) * i / N; out.push([n.x + Math.cos(t) * dd, n.z + Math.sin(t) * dd]); }
-  out.push(Q); return out;
+  return curve;
+}
+function fenceAlong(points){
+  for (let i=1;i<points.length;i++){
+    const [ax,az]=points[i-1], [bx,bz]=points[i];
+    const segment={ax,az,bx,bz,d:districtAt(ax,az)};
+    FENCES.push(segment); addObs({k:'seg', ...segment, fence:1});
+  }
 }
 function genWalks(){
   const ramp = (n, k) => n.arms[k].zeb ? WALK : 0;
@@ -827,7 +836,7 @@ function genWalks(){
       const za = A.arms[E.ia].zoff || 0, zb = B.arms[E.ib].zoff || 0;
       const cuts = [s0 + HW, ...(za ? [s0 + za + HW] : []), ...(zb ? [s1 - zb - HW] : []), s1 - HW].filter((v, i, a) => i === 0 || v > a[i - 1] + .5);
       let mid = [];
-      for (let i = 1; i < cuts.length; i++){ const part = dpS(offsetClean(clip(E.pts, E.cum, cuts[i - 1], cuts[i]), side * (H2 + HW)), .45); mid = mid.length ? mid.concat(part.slice(1)) : part; }
+      for (let i = 1; i < cuts.length; i++){ const part = dpS(offsetClean(clip(E.pts, E.cum, cuts[i - 1], cuts[i]), side * (E.half + HW)), .45); mid = mid.length ? mid.concat(part.slice(1)) : part; }
       const ids = mid.map(pnAdd);
       for (let i = 1; i < ids.length; i++) addPE(ids[i - 1], ids[i], null);
       const near = s => { const p = ptAt(E.pts, E.cum, s); let bi = 0, bd = 1e9; ids.forEach((id, i) => { const d = Math.hypot(PN[id].x - p[0], PN[id].z - p[1]); if (d < bd){ bd = d; bi = i; } }); return ids[bi]; };
@@ -840,22 +849,23 @@ function genWalks(){
       /* бордюр: от пандуса до пандуса */
       /* бордюр с разрывами под пандусы «зебр» */
       const gaps = []; if (ramp(A, E.ia)) gaps.push([s0 + za, s0 + za + WALK]); if (ramp(B, E.ib)) gaps.push([s1 - zb - WALK, s1 - zb]);
-      let cur = s0; const curbPart = (p0, p1) => { if (p1 - p0 > .5){ const cb = offsetClean(clip(E.pts, E.cum, p0, p1), side * H2); CURBS.push(cb); addPoly(cb, {curb:1}); } };
+      let cur = s0; const curbPart = (p0, p1) => { if (p1 - p0 > .5){ const cb = offsetClean(clip(E.pts, E.cum, p0, p1), side * E.half); CURBS.push(cb); addPoly(cb, {curb:1}); } };
       for (const [g0, g1] of gaps.sort((p, q) => p[0] - q[0])){ curbPart(cur, g0); cur = Math.max(cur, g1); }
       curbPart(cur, s1);
-      WALKS.push({inner:offset(c, side * H2), outer:offset(c, side * (H2 + WALK))});
-      if (E.ring){ const cb = offsetClean(c, -E.rs * H2); CURBS.push(cb); addPoly(cb, {curb:1}); }
+      WALKS.push({inner:offset(c, side * E.half), outer:offset(c, side * (E.half + WALK))});
+      if (E.ring){ const cb = offsetClean(c, -E.rs * E.half); CURBS.push(cb); addPoly(cb, {curb:1}); }
       /* отбойник на главных улицах: на тротуаре у бордюра, разрывы — у «зебр» */
       if (E.r >= 2 && !E.ring){
-        const F = M.fence, f0 = s0 + za + ramp(A, E.ia) + F.gap, f1 = s1 - zb - ramp(B, E.ib) - F.gap;
-        if (f1 - f0 > 2){ const fp = offsetClean(clip(E.pts, E.cum, f0, f1), side * (H2 + F.off));
-          for (let i = 1; i < fp.length; i++){ const o = {ax:fp[i - 1][0], az:fp[i - 1][1], bx:fp[i][0], bz:fp[i][1], d:districtAt(fp[i][0], fp[i][1])}; FENCES.push(o); addObs({k:'seg', ...o, fence:1}); } }
+        const F = M.fence, f0 = s0, f1 = s1;
+        if (f1 - f0 > 2){ const fp = offsetClean(clip(E.pts, E.cum, f0, f1), side * (E.half + F.off));
+          fenceAlong(fp); }
       }
     }
   }
   /* углы перекрёстков: тротуар, бордюр, проход пешеходов */
   for (const n of NODES){
-    if (!n.wp) continue;
+    if (!n.deg) continue;
+    n.wp ||= [];
     n.poly = []; n.tris = []; n.wpoly = [];
     for (let k = 0; k < n.deg; k++){
       const w = n.wp[k] || {};
@@ -863,6 +873,9 @@ function genWalks(){
         const w2 = n.wp[(k + 1) % n.deg] || {};
         if (n.arms[k].e.ring && n.arms[(k + 1) % n.deg].e.ring && n.arms[k].gap > Math.PI * .8){ const ci = cornerPts(n, k, H2, n.r); addPoly(ci, {curb:1}); CURBS.push(ci); for (let i = 1; i < ci.length; i++) n.tris.push([[n.x, n.z], ci[i - 1], ci[i]]); continue; }
         const inner = cornerPts(n, k, H2, n.r), outer = cornerPts(n, k, H2 + WALK, n.r), path = cornerPts(n, k, H2 + HW, n.r + HW);
+        const left = n.arms[k].e, right = n.arms[(k+1)%n.deg].e;
+        if (left.r >= 2 && right.r >= 2 && !left.ring && !right.ring)
+          fenceAlong(cornerPts(n,k,H2+M.fence.off,n.r));
         CORNERS.push({inner, outer, n}); n.wpoly.push([...inner, ...outer.slice().reverse()]);
         addPoly(inner, {curb:1}); CURBS.push(inner);
         for (let i = 1; i < inner.length; i++) n.tris.push([[n.x, n.z], inner[i - 1], inner[i]]);
@@ -889,7 +902,7 @@ function genWalks(){
         n.zeb[k] = Z; ZEB.push(Z); Z.e = addPE(w.l, w.r, Z);
       }
     }
-    if (n.deg === 1){ const P = armPt(n, 0, 0, -H2), Q = armPt(n, 0, 0, H2); n.poly = [P, Q, armPt(n, 0, n.r + WALK, H2), armPt(n, 0, n.r + WALK, -H2)]; addSeg(P, Q, {curb:1}); }
+    if (n.deg === 1){ const H2 = n.arms[0].e.half; const P = armPt(n, 0, 0, -H2), Q = armPt(n, 0, 0, H2); n.poly = [P, Q, armPt(n, 0, n.r + WALK, H2), armPt(n, 0, n.r + WALK, -H2)]; addSeg(P, Q, {curb:1}); }
   }
 }
 const pedOpen = e => true;
@@ -907,12 +920,12 @@ function genSigns(){
     for (let k = 0; k < n.deg; k++){
       const a = n.arms[k], ry = Math.atan2(a.dir[0], a.dir[1]);
       /* справа от въезжающего водителя, сразу за стоп-линией */
-      const P = armPt(n, k, n.r + WALK + .6, -(H2 + .3)), d = districtAt(P[0], P[1]);
+      const P = armPt(n, k, n.r + WALK + .6, -(a.e.half + .3)), d = districtAt(P[0], P[1]);
       if (n.kind === 'sig') postAt(P[0], P[1]).light = {n, axis:n.ph[k], ry, kin:k, d};
       if (n.kind === 'pri') postAt(P[0], P[1]).signs.push({type:n.mainA[k] ? 'main' : 'yield', ry, d, one:1});
       if (n.kind === 'ring' && !a.e.ring){ const pp = postAt(P[0], P[1]); pp.signs.push({type:'ring', ry, d, one:1}, {type:'yield', ry, d, one:1}); }
-      if (n.zeb[k]){ postAt(P[0], P[1]).signs.push({type:'zebra', ry, d}); const Q = armPt(n, k, n.r + WALK + .6, H2 + .3); postAt(Q[0], Q[1]).signs.push({type:'zebra', ry:ry + Math.PI, d}); }
-      if (n.lz && n.lz[k]){ const s = n.r + a.zoff + WALK + .6, A1 = armPt(n, k, s, -(H2 + .3)), B1 = armPt(n, k, s, H2 + .3); postAt(A1[0], A1[1]).signs.push({type:'zebra', ry, d}); postAt(B1[0], B1[1]).signs.push({type:'zebra', ry:ry + Math.PI, d}); }
+      if (n.zeb[k]){ postAt(P[0], P[1]).signs.push({type:'zebra', ry, d}); const Q = armPt(n, k, n.r + WALK + .6, a.e.half + .3); postAt(Q[0], Q[1]).signs.push({type:'zebra', ry:ry + Math.PI, d}); }
+      if (n.lz && n.lz[k]){ const s = n.r + a.zoff + WALK + .6, A1 = armPt(n, k, s, -(a.e.half + .3)), B1 = armPt(n, k, s, a.e.half + .3); postAt(A1[0], A1[1]).signs.push({type:'zebra', ry, d}); postAt(B1[0], B1[1]).signs.push({type:'zebra', ry:ry + Math.PI, d}); }
     }
   }
 }
@@ -1659,7 +1672,7 @@ function citySpecs(){
   for (const Z of ZEB){
     const n = Z.n, k = Z.arm, a = n.arms[k], c = armPt(n, k, n.r + (a.zoff || 0) + WALK / 2, 0), ry = Math.atan2(a.dir[0], a.dir[1]), r = RT(a.dir);
     for (let s = 0; s < 10; s++){
-      const o = -ROAD / 2 + .7 + s * (ROAD - 1.4) / 9;
+      const o = -a.e.half + .7 + s * (2*a.e.half - 1.4) / 9;
       add({k:'zebra', x:c[0] + r[0] * o, z:c[1] + r[1] * o, y:0, w:.6, h:.04, dd:WALK * .82, c:0xffffff, d:-1, ry});
     }
   }
@@ -1667,8 +1680,8 @@ function citySpecs(){
     if (L.b.deg < 3 || L.len < 1 || L.e.ring) continue;
     const e = L.pts[L.pts.length - 1], d0 = V2.dir(L.pts[L.pts.length - 2], e), q = [e[0] + d0[0] * .4, e[1] + d0[1] * .4];
     if (L.b.kind === 'pri' && L.b.mainA[L.bi]) continue;
-    if (L.b.kind === 'ring' || L.b.kind === 'pri'){ const rr = RT(d0); for (let s = -2; s <= 2; s++) add({k:'zebra', x:q[0] + rr[0] * s * 1.15, z:q[1] + rr[1] * s * 1.15, y:0, w:.7, h:.04, dd:.35, c:0xffffff, d:-1, ry:Math.atan2(d0[0], d0[1])}); continue; }
-    add({k:'zebra', x:q[0], z:q[1], y:0, w:ROAD / 2 - .3, h:.04, dd:.3, c:0xffffff, d:-1, ry:Math.atan2(d0[0], d0[1]) + Math.PI / 2 * 0 + 0, ryAcross:1});
+    if (L.b.kind === 'ring' || L.b.kind === 'pri'){ const rr = RT(d0); for (let s = -2; s <= 2; s++) add({k:'zebra', x:q[0] + rr[0] * s * (L.e.half / 5), z:q[1] + rr[1] * s * (L.e.half / 5), y:0, w:.7, h:.04, dd:.35, c:0xffffff, d:-1, ry:Math.atan2(d0[0], d0[1])}); continue; }
+    add({k:'zebra', x:q[0], z:q[1], y:0, w:L.e.half - .3, h:.04, dd:.3, c:0xffffff, d:-1, ry:Math.atan2(d0[0], d0[1]) + Math.PI / 2 * 0 + 0, ryAcross:1});
   }
   /* загород */
   for (let i = 0; i < 0; i++){
@@ -1752,9 +1765,13 @@ function buildWorld(){
   mesh(sk, 0x858B9D);
   /* асфальт */
   const road = [];
-  for (const E of EDGES) strip(road, offset(E.pts, -H2), offset(E.pts, H2), 0);
+  for (const E of EDGES){
+    const center = clip(E.pts,E.cum,E.a.deg===1?0:E.a.r,E.len-(E.b.deg===1?0:E.b.r));
+    strip(road,offset(center,-E.half),offset(center,E.half),0);
+  }
   for (const n of NODES){
     if (n.deg === 1){ const P = n.poly; if (!P || P.length < 2) continue; road.push(P[0][0], 0, P[0][1], P[1][0], 0, P[1][1], n.x, 0, n.z); continue; }
+    for (const arm of n.arms){ const a=armPt(n,arm.i,n.r,-arm.e.half), b=armPt(n,arm.i,n.r,arm.e.half); road.push(n.x,0,n.z,...[a[0],0,a[1],b[0],0,b[1]]); }
     for (const C of CORNERS.filter(c => c.n === n)) for (let i = 1; i < C.inner.length; i++) road.push(n.x, 0, n.z, C.inner[i - 1][0], 0, C.inner[i - 1][1], C.inner[i][0], 0, C.inner[i][1]);
   }
   mesh(road, 0x6E7489);
@@ -1780,7 +1797,7 @@ function buildWorld(){
       if (s1 - lb - (s0 + la) > .5) push(dash, clip(E.pts, E.cum, s0 + la, s1 - lb));
       if (lb > .5) push(solid, clip(E.pts, E.cum, s1 - lb, s1));
     }
-    for (const sd of [-1, 1]){ const o = offset(c, sd * (H2 - .9)); for (let i = 1; i < o.length; i++) edge.push(new T.Vector3(o[i - 1][0], .03, o[i - 1][1]), new T.Vector3(o[i][0], .03, o[i][1])); }
+    for (const sd of [-1, 1]){ const o = offset(c, sd * (E.half - .9)); for (let i = 1; i < o.length; i++) edge.push(new T.Vector3(o[i - 1][0], .03, o[i - 1][1]), new T.Vector3(o[i][0], .03, o[i][1])); }
   }
   const dl = new T.LineSegments(new T.BufferGeometry().setFromPoints(dash), new T.LineDashedMaterial({color:0xF4F6FA, dashSize:2.4, gapSize:2}));
   dl.computeLineDistances(); sc.add(dl);
