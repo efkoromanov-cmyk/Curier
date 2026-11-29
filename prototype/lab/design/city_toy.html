@@ -1,0 +1,544 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Стиль города</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+/* токены — как в игре и в «Курьерской империи» */
+:root{--ink:#1B1530;--paper:#fff;--muted:#6D6688;--accent:#FF5A1F;--gold:#FFC21A;--mint:#14C4A6;--line:2.5px solid var(--ink);--pop:0 4px 0 var(--ink);--f:'Rubik',system-ui,'Segoe UI',sans-serif}
+html,body{margin:0;height:100%;overflow:hidden;background:#86CDF2;font-family:var(--f);color:var(--ink)}
+canvas{display:block;touch-action:none}
+#ui{position:absolute;left:10px;top:10px;right:10px;display:flex;flex-direction:column;gap:8px;pointer-events:none}
+.btns{display:flex;gap:6px;flex-wrap:wrap;pointer-events:auto}
+.btns button{font:900 14px var(--f);background:var(--paper);color:var(--ink);border:var(--line);border-radius:14px;box-shadow:var(--pop);padding:8px 12px;cursor:pointer}
+.btns button.on{background:var(--gold)}
+.btns button:active{transform:translateY(3px);box-shadow:0 1px 0 var(--ink)}
+#hint{align-self:flex-start;max-width:560px;background:rgba(27,21,48,.86);color:#fff;border-radius:14px;padding:8px 12px;font-weight:700;font-size:14px;line-height:1.35;border:2px solid var(--gold)}
+#hint b{color:var(--gold)}
+#zoom{position:absolute;right:12px;bottom:14px;display:flex;flex-direction:column;gap:8px}
+#zoom button{width:46px;height:46px;border-radius:14px;border:var(--line);box-shadow:var(--pop);background:#fff;font:900 22px var(--f);cursor:pointer}
+#stats{position:absolute;left:10px;bottom:10px;background:rgba(255,255,255,.85);border:2px solid var(--ink);border-radius:10px;padding:4px 8px;font:700 11px var(--f);color:var(--muted)}
+#load{position:absolute;inset:0;display:grid;place-items:center;font:900 20px var(--f)}
+</style>
+</head>
+<body>
+<div id="load">Собираю квартал…</div>
+<div id="ui">
+  <div class="btns" id="btns">
+    <button data-p="now">0 · Как сейчас</button>
+    <button data-p="green">1 · Зелёный город</button>
+    <button data-p="yards">2 · Обжитые дворы</button>
+    <button data-p="tycoon">3 · Тайкун (1+2)</button>
+  </div>
+  <div id="hint"></div>
+</div>
+<div id="zoom"><button id="zin">+</button><button id="zout">−</button></div>
+<div id="stats"></div>
+<script src="../../vendor/three.min.js"></script>
+<script>
+(() => {
+'use strict';
+const T = THREE;
+
+/* ================= ВСЕ ЧИСЛА СТИЛЯ — ЗДЕСЬ (для переноса в игру) ================= */
+const CFG = {
+  R: 230,                 // радиус квартала вокруг ЦФЗ, м
+  sky: 0x86CDF2,          // небо (старая игра)
+  sun: {color:0xfff1dc, k:.7, dir:[-24.8, 60, 22]}, hemi: {sky:0xffffff, gnd:0x6b7480, k:.7},   // дневные значения lighting() старой игры
+  ROADW: {primary:20, primary_link:11, secondary:18, tertiary:14, tertiary_link:9, residential:10, unclassified:10, living_street:8, service:6.5, pedestrian:7, track:4, footway:3.4, path:3.4, cycleway:3.4, steps:3.4},
+  SIDE: 3.2,              // тротуар вдоль улиц, м
+  now: {ground:0xA6CF88, forest:0x96C47E, car:0x5C6276, svc:0x9AA0B1, side:0xDAD6E3, foot:0xF8F0DE, sideH:.05, carH:.07, svcH:.06, footH:.04, water:0x8FCBEA},
+  toy: {ground:0x9EDB7C, forest:0x76BE78, car:0x6E7489, svc:0x6E7489, side:0xEFEAF4, foot:0xF4F0F7, sideH:.25, carH:.26, svcH:.255, footH:.2, water:0x8FDCFA,
+        roof:0xECE8F3, rim:0xF7F5FA, ac:0xCBD3DE, tank:0xC99872, lane:0xFFF3C4},
+  PAL: [[0xFFE1C7,0xFFD3DA,0xD8F0D0,0xE4DBFF,0xFFF0B8,0xCDE8FF], [0xF6EBDD,0xDCE8F4,0xFBE1D2,0xDDEEDF,0xF3DFF1], [0xF7D4B4,0xF0BFA2,0xF6E4C8,0xD6E0EC,0xF8CDCD], [0xC2DCF1,0xADCDE8,0xD3E6F3,0xDCE5F0,0xCCEBE6], [0xEBEFF3,0xDFE6EC]],
+  GAMEPAL: [0xF6EBDD,0xDCE8F4,0xFBE1D2,0xDDEEDF,0xF3DFF1,0xE4DBFF],
+  ROOFS: [0xF26F5C,0xE68C4E,0x7F93DB,0xCB72AC,0x5DB8A2], DOORS: [0x8A5A44,0x4D6FB0,0xC9504D,0x3E8E6E,0x9A6AC4],
+  GREENS: [0x6CC46A,0x5BBB62,0x86D16C,0x4FB06C], LIGHTG: [0x9DE281,0xB6EA8F,0xA8E07A], FLOWERS: [0xFF8FB1,0xFFD65C,0xFFFFFF,0xC9A7FF,0xFF9F6B],
+  CARS: [0xFF8A8A,0x7FB2FF,0xFFD66B,0x8EDB8A,0xF8F8F8,0xC4A2FF,0xFFB070,0x6FDCCB],
+  SHIRTS: [0xFF8FB1,0x7FB2FF,0xFFD65C,0x8EDB8A,0xC9A7FF,0xFF9F6B,0x6FDCCB], SKINS: [0xFFD9B8,0xF2C29B,0xD9A07A,0xA8704E,0xFFE3CC],
+  BRAND: 0xFF5A1F, BAG: 0xFF8A3D, WOOD: 0x9A6A45, LAMP: 0x4A4466,
+  // масштаб «игрушки»: 1 ед. старой игры → метры
+  K: {tree:3.3, car:2.1, ped:2.4, lamp:2.6, bush:3.0},
+  floor: 3,
+};
+const PRESETS = {
+  now:    {toy:false, green:.12, hint:'<b>Как сейчас.</b> Та же карта и цвета, что в игре: между домами — пустая трава.'},
+  green:  {toy:true,  green:1, lamps:true, frame:true, hint:'<b>1 · Зелёный город.</b> Пустоту заполняют рощи, кусты и цветы. Дёшево для телефона, Новгород и правда зелёный.'},
+  yards:  {toy:true,  green:.25, yards:true, lamps:true, people:true, frame:true, hint:'<b>2 · Обжитые дворы.</b> У каждого дома жизнь: палисадники, лавки, фонари, машины во дворах, площадки, люди.'},
+  tycoon: {toy:true,  green:.85, yards:true, lamps:true, people:true, icons:true, clouds:true, frame:true, hint:'<b>3 · Тайкун.</b> 1 + 2 + значки заведений, полосатые козырьки, облака. Как старая игра, но на настоящей карте.'},
+};
+const ICON = {cafe:['☕','#FFE3C2',0xFF9F6B], fast_food:['🍔','#FFE3C2',0xFF9F6B], restaurant:['🍽️','#FFE3C2',0xFF9F6B], bakery:['🥐','#FFE3C2',0xFF9F6B], bar:['🍺','#FFE3C2',0xFF9F6B],
+  supermarket:['🛒','#D6E8FF',0x7FB2FF], convenience:['🏪','#D6E8FF',0x7FB2FF], clothes:['👕','#D6E8FF',0x7FB2FF], stationery:['✏️','#D6E8FF',0x7FB2FF], alcohol:['🍷','#D6E8FF',0x7FB2FF], pet:['🐾','#D6E8FF',0x7FB2FF], florist:['💐','#D6E8FF',0x7FB2FF],
+  pharmacy:['💊','#FFD6DE',0xFF6F8E], dentist:['🦷','#FFD6DE',0xFF6F8E], doctors:['🩺','#FFD6DE',0xFF6F8E], chemist:['🧴','#FFD6DE',0xFF6F8E],
+  bank:['🏦','#D9F5E6',0x3FBF7F], hairdresser:['💇','#EBD9FF',0xB38BFF], beauty:['💅','#EBD9FF',0xB38BFF], post_office:['📮','#EBD9FF',0xB38BFF], outpost:['📦','#EBD9FF',0xB38BFF]};
+/* ================================================================================ */
+
+const EL = .6155, AZ = Math.PI / 4;
+const CARCLS = new Set(['primary','primary_link','secondary','tertiary','tertiary_link','residential','unclassified','living_street']);
+const FOOTCLS = new Set(['footway','path','cycleway','steps','pedestrian']);
+function mulberry(a){ return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function hash2(i, j){ let h = Math.imul(i, 374761393) + Math.imul(j, 668265263) | 0; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; }
+function noise(x, z){ const i = Math.floor(x), j = Math.floor(z), u0 = x - i, v0 = z - j, s = t => t * t * (3 - 2 * t), u = s(u0), v = s(v0);
+  const a = hash2(i, j), b = hash2(i + 1, j), c = hash2(i, j + 1), d = hash2(i + 1, j + 1); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; }
+let GRAD = null;
+const toon = (c, ex) => { if (!GRAD){ GRAD = new T.DataTexture(new Uint8Array([120,120,120, 200,200,200, 255,255,255]), 3, 1, T.RGBFormat); GRAD.minFilter = GRAD.magFilter = T.NearestFilter; GRAD.generateMipmaps = false; GRAD.needsUpdate = true; }
+  return new T.MeshToonMaterial(Object.assign({color:c, gradientMap:GRAD}, ex || {})); };
+const mix = (a, b, t) => new T.Color(a).lerp(new T.Color(b), t).getHex();
+function canvasTex(w, h, draw){ const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new T.CanvasTexture(c); t.anisotropy = 4; return t; }
+function rr(g, x, y, w, h, r){ g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+const EMOJI = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+function iconTex(emoji, bg){ return canvasTex(128, 128, g => { g.fillStyle = '#1B1530'; g.beginPath(); g.arc(64, 64, 60, 0, 7); g.fill(); g.fillStyle = bg || '#fff'; g.beginPath(); g.arc(64, 64, 52, 0, 7); g.fill(); g.font = `64px ${EMOJI}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(emoji, 64, 70); }); }
+function labelTex(text, bg){ return canvasTex(256, 112, (g, w) => { g.fillStyle = '#1B1530'; rr(g, 4, 8, w - 8, 96, 30); g.fill(); g.fillStyle = bg; rr(g, 9, 4, w - 18, 92, 26); g.fill(); g.fillStyle = '#1B1530'; g.font = '900 52px Rubik, Arial Black, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, w / 2, 52); }); }
+function sprite(tex, w, h){ const s = new T.Sprite(new T.SpriteMaterial({map:tex, transparent:true})); s.scale.set(w, h, 1); s.renderOrder = 5; return s; }
+function winTex(){ // окна — точь-в-точь makeWinTex(false) старой игры
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), r = mulberry(5);
+  g.fillStyle = '#fff'; g.fillRect(0, 0, 128, 128); const CUR = ['#FFB3C1','#FFE08A','#B8E6C9','#C9C2FF'];
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++){
+    const x = i * 32 + 6, y = j * 32 + 6, w = 20, h = 17;
+    g.fillStyle = '#ECEAF2'; rr(g, x - 2, y - 2, w + 4, h + 7, 6); g.fill();
+    g.fillStyle = '#6E9CC8'; rr(g, x, y, w, h, 5); g.fill();
+    g.fillStyle = 'rgba(255,255,255,.6)'; g.beginPath(); g.moveTo(x + 4, y + h - 3); g.lineTo(x + 11, y + 3); g.lineTo(x + 14, y + 3); g.lineTo(x + 7, y + h - 3); g.fill();
+    if (r() < .35){ g.fillStyle = CUR[Math.floor(r() * 4)]; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 8, y); g.lineTo(x, y + h); g.fill(); g.beginPath(); g.moveTo(x + w, y); g.lineTo(x + w - 8, y); g.lineTo(x + w, y + h); g.fill(); }
+    if (r() < .3){ g.fillStyle = '#7BC67B'; g.fillRect(x - 1, y + h + 1, w + 2, 4); g.fillStyle = r() < .5 ? '#FF7FA0' : '#FFD65C'; for (let k = 0; k < 3; k++){ g.beginPath(); g.arc(x + 4 + k * 6, y + h + 1, 2.4, 0, 7); g.fill(); } }
+  }
+  const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 4; return t;
+}
+function stripeTex(hex){ return canvasTex(128, 16, g => { for (let i = 0; i < 8; i++){ g.fillStyle = i % 2 ? '#FFFFFF' : hex; g.fillRect(i * 16, 0, 16, 16); } }); }
+
+/* ---------- геометрия на плоскости (x, z) ---------- */
+const ptsOf = flat => { const a = []; for (let i = 0; i < flat.length; i += 2) a.push([flat[i], -flat[i + 1]]); return a; };
+function area(p){ let s = 0; for (let i = 0; i < p.length; i++){ const a = p[i], b = p[(i + 1) % p.length]; s += a[0] * b[1] - b[0] * a[1]; } return s / 2; }
+function centroid(p){ let x = 0, z = 0; for (const q of p){ x += q[0]; z += q[1]; } return [x / p.length, z / p.length]; }
+function bbox(p, m = 0){ let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (const q of p){ a = Math.min(a, q[0]); b = Math.min(b, q[1]); c = Math.max(c, q[0]); d = Math.max(d, q[1]); } return [a - m, b - m, c + m, d + m]; }
+function pip(x, z, p){ let ins = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++){ const a = p[i], b = p[j]; if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) ins = !ins; } return ins; }
+function dseg(px, pz, ax, az, bx, bz){ const dx = bx - ax, dz = bz - az, L = dx * dx + dz * dz || 1; let t = ((px - ax) * dx + (pz - az) * dz) / L; t = Math.max(0, Math.min(1, t)); const x = ax + t * dx - px, z = az + t * dz - pz; return Math.sqrt(x * x + z * z); }
+function dpoly(x, z, p){ let d = 1e9; for (let i = 0; i < p.length; i++){ const a = p[i], b = p[(i + 1) % p.length]; d = Math.min(d, dseg(x, z, a[0], a[1], b[0], b[1])); } return d; }
+function offsetRing(p, d){ // наружу на d (контур любой ориентации)
+  const s = Math.sign(area(p)) || 1, n = p.length, out = [];
+  for (let i = 0; i < n; i++){
+    const a = p[(i - 1 + n) % n], b = p[i], c = p[(i + 1) % n];
+    const n1 = norm2(b[1] - a[1], a[0] - b[0]), n2 = norm2(c[1] - b[1], b[0] - c[0]);
+    let mx = n1[0] + n2[0], mz = n1[1] + n2[1]; const ml = Math.hypot(mx, mz) || 1; mx /= ml; mz /= ml;
+    const k = Math.min(2.5, 1 / Math.max(.3, mx * n1[0] + mz * n1[1]));
+    out.push([b[0] - s * mx * d * k, b[1] - s * mz * d * k]);
+  }
+  return out;
+}
+const norm2 = (x, z) => { const l = Math.hypot(x, z) || 1; return [x / l, z / l]; };
+function obb(p){ let best = null;
+  for (let i = 0; i < p.length; i++){ const a = p[i], b = p[(i + 1) % p.length], ang = Math.atan2(b[1] - a[1], b[0] - a[0]), c = Math.cos(ang), s = Math.sin(ang);
+    let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+    for (const q of p){ const u = q[0] * c + q[1] * s, v = -q[0] * s + q[1] * c; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+    const A = (u1 - u0) * (v1 - v0);
+    if (!best || A < best.A){ const cu = (u0 + u1) / 2, cv = (v0 + v1) / 2; best = {A, ang, L:u1 - u0, W:v1 - v0, cx:cu * c - cv * s, cz:cu * s + cv * c}; } }
+  return best; }
+function grid(cell){ const m = new Map(), key = (i, j) => i * 100003 + j;
+  return { add(bb, it){ for (let i = Math.floor(bb[0] / cell); i <= Math.floor(bb[2] / cell); i++) for (let j = Math.floor(bb[1] / cell); j <= Math.floor(bb[3] / cell); j++){ const k = key(i, j); let a = m.get(k); if (!a) m.set(k, a = []); a.push(it); } },
+           near(x, z){ return m.get(key(Math.floor(x / cell), Math.floor(z / cell))) || []; } }; }
+
+/* ---------- сцена ---------- */
+const r = new T.WebGLRenderer({antialias:true});
+r.setPixelRatio(Math.min(1.6, window.devicePixelRatio || 1));
+r.shadowMap.enabled = true; r.shadowMap.type = T.PCFSoftShadowMap;
+document.body.insertBefore(r.domElement, document.body.firstChild);
+const scene = new T.Scene(); scene.background = new T.Color(CFG.sky);
+const cam = new T.OrthographicCamera(-1, 1, 1, -1, 1, 3000);
+const hemi = new T.HemisphereLight(CFG.hemi.sky, CFG.hemi.gnd, CFG.hemi.k); scene.add(hemi);
+const sun = new T.DirectionalLight(CFG.sun.color, CFG.sun.k); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; scene.add(sun, sun.target);
+const camT = new T.Vector3(); let zoom = 110, world = null, clouds = [];
+const dummy = new T.Object3D();
+const GEO = {
+  box: new T.BoxGeometry(1, 1, 1).translate(0, .5, 0), cyl: new T.CylinderGeometry(.5, .5, 1, 18).translate(0, .5, 0),
+  body: new T.CylinderGeometry(.5, .42, 1, 10).translate(0, .5, 0), ball: new T.IcosahedronGeometry(.5, 2).translate(0, .5, 0),
+  crown: new T.ConeGeometry(.5, 1, 8).translate(0, .5, 0), dot: new T.SphereGeometry(.5, 6, 4).translate(0, .5, 0),
+  head: new T.SphereGeometry(.5, 12, 10).translate(0, .5, 0), pyr: new T.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4).translate(0, .5, 0),
+  wheel: new T.CylinderGeometry(.5, .5, 1, 14).rotateX(Math.PI / 2).translate(0, .5, 0), umb: new T.ConeGeometry(.5, 1, 10).translate(0, .5, 0),
+};
+let I = {}, RND = mulberry(1);
+const R01 = () => RND(), pick = a => a[Math.floor(RND() * a.length)];
+// mode: 's' — отбрасывает тень, 'f' — плоское, 'g' — светится
+function put(geo, x, y, z, sx, sy, sz, ry, c, mode = 's'){ const k = geo + '|' + mode; (I[k] = I[k] || []).push([x, y, z, sx, sy, sz, ry || 0, c]); }
+let PIECES = [];   // всё мелкое (деревья, кусты, машины, лавки) — чтобы «расчистить» участок под стройку
+function flush(){
+  const col = new T.Color(); let n = 0; PIECES = [];
+  for (const k in I){
+    const [geo, mode] = k.split('|'), list = I[k];
+    const mat = mode === 'g' ? new T.MeshBasicMaterial({color:0xffffff}) : toon(0xffffff);
+    const m = new T.InstancedMesh(GEO[geo], mat, list.length);
+    m.castShadow = mode === 's'; m.receiveShadow = mode !== 'g';
+    list.forEach((e, i) => { dummy.position.set(e[0], e[1], e[2]); dummy.rotation.set(0, e[6], 0); dummy.scale.set(e[3], e[4], e[5]); dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix); m.setColorAt(i, col.setHex(e[7]));
+      if (e[1] < 9 && Math.max(e[3], e[5]) < 12) PIECES.push([m, i, e[0], e[2]]); });
+    world.add(m); n += list.length;
+  }
+  return n;
+}
+const ZERO = new T.Matrix4().makeScale(0, 0, 0);
+function clearArea(test){ for (const [m, i, x, z] of PIECES) if (test(x, z)){ m.setMatrixAt(i, ZERO); m.instanceMatrix.needsUpdate = true; } }
+const HOOK = {build:[], frame:[]}, G = {};
+
+/* ---------- данные ---------- */
+let D, DT, BL = [], RS = [], ENT = [], PARK = [], PLAY = [], POI = [], CROSS = [], ZONES = [], gB, gR, gZ, CFZ = null;
+function prep(){
+  const R = CFG.R, RR = R + 90;
+  gB = grid(16); gR = grid(16); gZ = grid(24);
+  D.b.forEach((b, i) => {
+    const p = ptsOf(b[0]); const [cx, cz] = centroid(p); if (Math.hypot(cx, cz) > RR) return;
+    const o = {i, p, cx, cz, fl:Math.max(1, b[1] || 1), t:b[2], addr:b[3], cls:b[5] || '', A:Math.abs(area(p)), bb:bbox(p)};
+    o.h = o.fl * CFG.floor; BL.push(o); gB.add(bbox(p, 6), o); if (i === D.cfz) CFZ = o;
+  });
+  D.r.forEach(([type, name, br, flat]) => {
+    const p = ptsOf(flat), w = CFG.ROADW[type] || 5, car = CARCLS.has(type), foot = FOOTCLS.has(type);
+    for (let k = 0; k + 1 < p.length; k++){
+      const a = p[k], b = p[k + 1]; if (Math.min(Math.hypot(a[0], a[1]), Math.hypot(b[0], b[1])) > RR) continue;
+      const s = {a, b, w, car, foot, type, side:car && type !== 'living_street'}; RS.push(s);
+      gR.add([Math.min(a[0], b[0]) - 14, Math.min(a[1], b[1]) - 14, Math.max(a[0], b[0]) + 14, Math.max(a[1], b[1]) + 14], s);
+    }
+  });
+  for (const [x, y, n] of DT.ent || []){ if (Math.hypot(x, y) < R) ENT.push({x, z:-y, n}); }
+  for (const f of DT.park || []){ const p = ptsOf(f), c = centroid(p); if (Math.hypot(c[0], c[1]) < R + 20){ const o = {p, bb:bbox(p)}; PARK.push(o); gZ.add(o.bb, o); } }
+  for (const f of DT.play || []){ const p = ptsOf(f), c = centroid(p); if (Math.hypot(c[0], c[1]) < R + 20){ const o = {p, bb:bbox(p), play:true}; PLAY.push(o); gZ.add(o.bb, o); } }
+  for (const [kind, name, x, y] of D.p){ if (ICON[kind] && Math.hypot(x, y) < R) POI.push({kind, name, x, z:-y}); }
+  for (const c of DT.cross || []) if (Math.hypot(c[0], c[1]) < R) CROSS.push([c[0], -c[1]]);
+  for (const [kind, flat] of D.a){ const p = ptsOf(flat), bb = bbox(p); if (bb[2] < -RR || bb[0] > RR || bb[3] < -RR || bb[1] > RR) continue; ZONES.push({kind, p}); }
+}
+function inBuilding(x, z, m){ for (const b of gB.near(x, z)){ if (x < b.bb[0] - m || x > b.bb[2] + m || z < b.bb[1] - m || z > b.bb[3] + m) continue; if (pip(x, z, b.p) || dpoly(x, z, b.p) < m) return b; } return null; }
+function nearRoad(x, z, m, onlyCar){ for (const s of gR.near(x, z)){ if (onlyCar && !s.car) continue; const half = s.w / 2 + (s.side ? CFG.SIDE : 0); if (dseg(x, z, s.a[0], s.a[1], s.b[0], s.b[1]) < half + m) return s; } return null; }
+function inZone(x, z, m = 0){ for (const o of gZ.near(x, z)){ if (x < o.bb[0] - m || x > o.bb[2] + m || z < o.bb[1] - m || z > o.bb[3] + m) continue; if (pip(x, z, o.p) || (m && dpoly(x, z, o.p) < m)) return o; } return null; }
+let OCC; const occKey = (i, j) => i * 100003 + j;
+function occupy(x, z, rad){ for (let i = Math.floor((x - rad) / 2); i <= Math.floor((x + rad) / 2); i++) for (let j = Math.floor((z - rad) / 2); j <= Math.floor((z + rad) / 2); j++) OCC.add(occKey(i, j)); }
+function occ(x, z, rad){ for (let i = Math.floor((x - rad) / 2); i <= Math.floor((x + rad) / 2); i++) for (let j = Math.floor((z - rad) / 2); j <= Math.floor((z + rad) / 2); j++) if (OCC.has(occKey(i, j))) return true; return false; }
+function free(x, z, mb, mr, rad){ return !inBuilding(x, z, mb) && !nearRoad(x, z, mr) && !inZone(x, z, 1) && !occ(x, z, rad || 0); }
+
+/* ---------- элементы (пропорции — из старой игры) ---------- */
+function tree(x, z, s, y0 = 0){ const k = CFG.K.tree * s;
+  if (R01() < .65){ put('box', x, y0, z, .24 * k, .9 * k, .24 * k, 0, CFG.WOOD); put('ball', x, y0 + .7 * k, z, 1.35 * k, 1.2 * k, 1.35 * k, 0, pick(CFG.GREENS));
+    if (R01() < .55) put('ball', x + .12 * k, y0 + 1.55 * k, z - .1 * k, .82 * k, .72 * k, .82 * k, 0, pick(CFG.LIGHTG)); }
+  else { put('box', x, y0, z, .24 * k, .6 * k, .24 * k, 0, CFG.WOOD); put('crown', x, y0 + .45 * k, z, 1.55 * k, 1.4 * k, 1.55 * k, 0, pick(CFG.GREENS)); put('crown', x, y0 + 1.25 * k, z, 1.1 * k, 1.2 * k, 1.1 * k, 0, pick(CFG.GREENS)); }
+  occupy(x, z, .7 * k); }
+function bush(x, z, s = 1, y0 = 0){ const k = CFG.K.bush * s; put('ball', x, y0, z, .75 * k, .55 * k, .75 * k, R01() * 3, pick(CFG.GREENS)); occupy(x, z, .35 * k); }
+function flowers(x, z, n = 5, sp = 3.6, y0 = 0){ for (let i = 0; i < n; i++) put('dot', x + (R01() - .5) * sp, y0, z + (R01() - .5) * sp, .6, .6, .6, 0, pick(CFG.FLOWERS), 'f'); }
+function lamp(x, z, y0 = 0){ const k = CFG.K.lamp; put('box', x, y0, z, .13 * k, 3.2 * k, .13 * k, 0, CFG.LAMP); put('head', x, y0 + 3.01 * k, z, .68 * k, .68 * k, .68 * k, 0, 0xFFF2C2, 'g'); put('crown', x, y0 + 3.57 * k, z, .84 * k, .3 * k, .84 * k, 0, CFG.LAMP); occupy(x, z, 1); }
+function car(x, z, ang, c, y0){ const k = CFG.K.car, cs = Math.cos(ang), sn = Math.sin(ang), ry = -ang;
+  const at = (lx, lz) => [x + (lx * cs - lz * sn) * k, z + (lx * sn + lz * cs) * k];
+  let q = at(0, 0); put('box', q[0], y0 + .31 * k, q[1], 2.5 * k, .62 * k, 1.35 * k, ry, c);
+  q = at(-.15, 0); put('box', q[0], y0 + .88 * k, q[1], 1.35 * k, .5 * k, 1.2 * k, ry, 0xD8EEFF); put('box', q[0], y0 + 1.36 * k, q[1], 1.45 * k, .12 * k, 1.3 * k, ry, c);
+  for (const lx of [.78, -.78]) for (const lz of [.6, -.6]){ q = at(lx, lz); put('wheel', q[0], y0 + .01 * k, q[1], .62 * k, .62 * k, .26 * k, ry, 0x2E2B3F); }
+  for (const lz of [.4, -.4]){ q = at(1.26, lz); put('box', q[0], y0 + .5 * k, q[1], .06 * k, .2 * k, .3 * k, ry, 0xFFF6CF, 'f'); }
+  occupy(x, z, 2.6); }
+function person(x, z, y0 = 0){ const k = CFG.K.ped; put('body', x, y0, z, .42 * k, .66 * k, .42 * k, 0, pick(CFG.SHIRTS)); put('head', x, y0 + .66 * k, z, .52 * k, .52 * k, .52 * k, 0, pick(CFG.SKINS)); occupy(x, z, 1); }
+function bench(x, z, ang, y0 = 0){ const cs = Math.cos(ang), sn = Math.sin(ang), ry = -ang;
+  put('box', x, y0 + .5, z, 2.2, .18, .7, ry, CFG.WOOD); put('box', x - sn * .32, y0 + .6, z + cs * .32, 2.2, .7, .12, ry, CFG.WOOD);
+  for (const o of [-.9, .9]) put('box', x + cs * o, y0, z + sn * o, .14, .5, .6, ry, CFG.LAMP); occupy(x, z, 1.2); }
+
+/* ---------- слои ---------- */
+function ribbon(s, w, y, h, c, mode = 'f'){ const dx = s.b[0] - s.a[0], dz = s.b[1] - s.a[1], L = Math.hypot(dx, dz); if (L < .01) return;
+  put('box', (s.a[0] + s.b[0]) / 2, y, (s.a[1] + s.b[1]) / 2, L, h, w, Math.atan2(-dz, dx), c, mode);
+  put('cyl', s.a[0], y, s.a[1], w, h, w, 0, c, mode); put('cyl', s.b[0], y, s.b[1], w, h, w, 0, c, mode); }
+function roads(C, toy){
+  for (const s of RS) if (s.side) ribbon(s, s.w + 2 * CFG.SIDE, 0, C.sideH, C.side);
+  for (const s of RS){
+    if (s.foot) ribbon(s, s.w, 0, C.footH, C.foot);
+    else if (s.car) ribbon(s, s.w, 0, C.carH, C.car);
+    else ribbon(s, s.w, 0, C.svcH, C.svc);
+  }
+  if (toy){ // разметка по оси больших улиц
+    for (const s of RS){ if (!s.car || s.w < 14) continue; const dx = s.b[0] - s.a[0], dz = s.b[1] - s.a[1], L = Math.hypot(dx, dz), ry = Math.atan2(-dz, dx);
+      for (let t = 3; t < L - 2; t += 6){ const x = s.a[0] + dx * t / L, z = s.a[1] + dz * t / L; put('box', x, C.carH, z, 2.6, .02, .35, ry, CFG.toy.lane, 'f'); } }
+  }
+  for (const [x, z] of CROSS){ // зебры
+    let best = null, bd = 9; for (const s of gR.near(x, z)){ if (!s.car) continue; const d = dseg(x, z, s.a[0], s.a[1], s.b[0], s.b[1]); if (d < bd){ bd = d; best = s; } }
+    if (!best) continue; const dx = best.b[0] - best.a[0], dz = best.b[1] - best.a[1], L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L, ry = Math.atan2(-dz, dx);
+    for (let o = -best.w / 2 + .7; o <= best.w / 2 - .5; o += 1.25) put('box', x - uz * o, C.carH, z + ux * o, 3.2, .025, .62, ry, 0xFFFFFF, 'f');
+  }
+}
+function ground(C){
+  const g = new T.Mesh(new T.PlaneGeometry(4000, 4000), toon(C.ground)); g.rotation.x = -Math.PI / 2; g.position.y = -.02; g.receiveShadow = true; world.add(g);
+  for (const zn of ZONES){
+    const shp = new T.Shape(zn.p.map(([x, z]) => new T.Vector2(x, -z))), geo = new T.ShapeGeometry(shp); geo.rotateX(-Math.PI / 2);
+    const col = zn.kind === 'w' ? C.water : zn.kind === 'f' ? C.forest : zn.kind === 'p' ? mix(C.ground, 0xF3E3C3, .5) : mix(C.ground, C.forest, .35);
+    const m = new T.Mesh(geo, zn.kind === 'w' ? toon(col, {emissive:0x3FB8E8, emissiveIntensity:.25}) : toon(col)); m.position.y = zn.kind === 'w' ? .03 : .01; m.receiveShadow = true; world.add(m);
+  }
+}
+const winMap = winTex(), MAT = {};
+function wallMat(c){ return MAT['w' + c] || (MAT['w' + c] = toon(c, {map:winMap})); }
+function flatMat(c){ return MAT['f' + c] || (MAT['f' + c] = toon(c)); }
+function extrude(p, h, y0){ const shp = new T.Shape(p.map(([x, z]) => new T.Vector2(x, -z))); const g = new T.ExtrudeGeometry(shp, {depth:h, bevelEnabled:false}); g.rotateX(-Math.PI / 2); g.translate(0, y0, 0); return g; }
+function buildings(C, toy){
+  const winRep = 1 / 12;   // 4 окна в текстуре = 12 м по ширине и 4 этажа по высоте
+  winMap.repeat.set(winRep, winRep);
+  for (const b of BL){
+    if (Math.hypot(b.cx, b.cz) > CFG.R + 10) continue;
+    const R = mulberry(b.i * 7919 + 3), rr = R(), pk = a => a[Math.floor(rr * a.length)];
+    const small = b.t === 2 || b.cls === 'private' || (b.A < 160 && b.fl <= 2);
+    const isCfz = CFZ && b.i === CFZ.i, shop = b.t === 5 || isCfz;
+    let wall;
+    if (!toy) wall = isCfz ? CFG.BRAND : b.cls === 'private' ? pk(CFG.PAL[0]) : pk(CFG.GAMEPAL);
+    else wall = shop ? 0xFFF8EE : b.cls === 'private' || small ? pk(CFG.PAL[0]) : b.cls === 'dorm' ? pk(CFG.PAL[2]) : b.cls === 'premium' || b.cls === 'elite' ? pk(CFG.PAL[3]) : b.t === 4 || b.t === 9 ? pk(CFG.PAL[4]) : b.t === 1 ? pk(CFG.PAL[1]) : pk(CFG.PAL[2]);
+    if (small && toy){ // домик: коробка + пирамидальная крыша (как в старой игре)
+      const o = obb(b.p), h = Math.max(3.4, b.fl * CFG.floor), ry = -o.ang;
+      put('box', o.cx, 0, o.cz, o.L, h, o.W, ry, wall);
+      put('pyr', o.cx, h, o.cz, o.L * .8, Math.max(2.4, Math.min(o.L, o.W) * .42), o.W * .8, ry, pick(CFG.ROOFS));
+      const cs = Math.cos(o.ang), sn = Math.sin(o.ang);
+      put('box', o.cx + cs * o.L * .22, h, o.cz + sn * o.L * .22, .8, 2.4, .8, ry, 0xD9826B);
+      occupy(o.cx, o.cz, Math.max(o.L, o.W) / 2);
+      continue;
+    }
+    const g = extrude(b.p, b.h, 0);
+    const roofC = toy ? (shop ? (isCfz ? CFG.BRAND : pick([0x14C4A6, 0x7FB2FF, 0xFF8FB1, 0xFFC21A])) : CFG.toy.roof) : (isCfz ? 0xFFFFFF : mix(wall, 0xFFFFFF, .45));
+    const m = new T.Mesh(g, [flatMat(roofC), shop && toy ? flatMat(wall) : wallMat(wall)]); m.castShadow = m.receiveShadow = true; world.add(m);
+    m.userData.b = b; if (isCfz) G.cfzMesh = m;
+    if (toy){
+      // белый карниз-обод (как rim в старой игре)
+      const rim = new T.Mesh(extrude(offsetRing(b.p, .35), shop ? 1.1 : .8, b.h - (shop ? .6 : .35)), flatMat(shop ? roofC : CFG.toy.rim)); rim.castShadow = true; rim.receiveShadow = true; world.add(rim);
+      if (isCfz) G.cfzRim = rim;
+      if (shop){ // витрины
+        const sh = new T.Mesh(extrude(offsetRing(b.p, .06), 1.6, .9), flatMat(0xCFEAFF)); world.add(sh);
+      } else {
+        const nAc = Math.max(1, Math.min(8, Math.round(b.A / 260)));
+        for (let k = 0, tries = 0; k < nAc && tries < 40; tries++){ const x = b.bb[0] + R() * (b.bb[2] - b.bb[0]), z = b.bb[1] + R() * (b.bb[3] - b.bb[1]); if (!pip(x, z, b.p) || dpoly(x, z, b.p) < 2) continue; put('box', x, b.h, z, 2.1, 1.5, 1.8, 0, CFG.toy.ac); k++; }
+        if (b.fl > 4 && R() < .45){ for (let tries = 0; tries < 20; tries++){ const x = b.bb[0] + R() * (b.bb[2] - b.bb[0]), z = b.bb[1] + R() * (b.bb[3] - b.bb[1]); if (pip(x, z, b.p) && dpoly(x, z, b.p) > 3){ put('cyl', x, b.h, z, 2.6, 3.3, 2.6, 0, CFG.toy.tank); break; } } }
+      }
+    }
+  }
+}
+function entrances(toy, yards){
+  const res = [];
+  for (const e of ENT){
+    let best = null, bd = 5;
+    for (const b of gB.near(e.x, e.z)){ if (b.t === 2 || b.cls === 'private') continue; for (let i = 0; i < b.p.length; i++){ const a = b.p[i], c = b.p[(i + 1) % b.p.length], d = dseg(e.x, e.z, a[0], a[1], c[0], c[1]); if (d < bd){ bd = d; best = {b, a, c}; } } }
+    if (!best) continue;
+    const {b, a, c} = best, dx = c[0] - a[0], dz = c[1] - a[1], L = Math.hypot(dx, dz), tx = dx / L, tz = dz / L;
+    let t = ((e.x - a[0]) * tx + (e.z - a[1]) * tz); t = Math.max(1.2, Math.min(L - 1.2, t));
+    const fx = a[0] + tx * t, fz = a[1] + tz * t; let nx = tz, nz = -tx; if (pip(fx + nx * .5, fz + nz * .5, b.p)){ nx = -nx; nz = -nz; }
+    const ang = Math.atan2(tz, tx);
+    res.push({fx, fz, nx, nz, tx, tz, ang, b});
+    const door = toy ? pick(CFG.DOORS) : 0x6B5A55;
+    put('box', fx + nx * .1, 0, fz + nz * .1, 1.7, 2.6, .3, -ang, door);
+    if (toy){ put('box', fx + nx * .7, 3.1, fz + nz * .7, 2.8, .28, 1.6, -ang, CFG.toy.rim); put('box', fx + nx * .9, 0, fz + nz * .9, 2.6, .2, 1.8, -ang, 0xE4DFEA, 'f'); }
+    occupy(fx + nx * 1.5, fz + nz * 1.5, 1.6);
+  }
+  return res;
+}
+function yards(ents){
+  const C = CFG.toy;
+  // у каждого подъезда: лавки, фонарь, клумба, люди
+  for (const e of ents){
+    const px = (o, s) => [e.fx + e.nx * o + e.tx * s, e.fz + e.nz * o + e.tz * s];
+    let q = px(2.6, 2.4); if (free(q[0], q[1], .8, .4)) bench(q[0], q[1], e.ang);
+    if (R01() < .5){ q = px(2.6, -2.4); if (free(q[0], q[1], .8, .4)) bench(q[0], q[1], e.ang); }
+    q = px(3.6, R01() < .5 ? 4 : -4); if (free(q[0], q[1], .6, .2)) lamp(q[0], q[1]);
+    for (const s of [-5.2, 5.2]){ q = px(1.8, s); if (free(q[0], q[1], .3, .5)){ flowers(q[0], q[1], 7, 3.2); bush(q[0] + e.nx * .8, q[1] + e.nz * .8, .8); } }
+  }
+  // палисадники: кусты вдоль стен жилых домов
+  for (const b of BL){
+    if (b.t !== 1 || Math.hypot(b.cx, b.cz) > CFG.R) continue;
+    const ring = offsetRing(b.p, 1.9);
+    for (let i = 0; i < ring.length; i++){
+      const a = ring[i], c = ring[(i + 1) % ring.length], L = Math.hypot(c[0] - a[0], c[1] - a[1]);
+      for (let t = 1.2; t < L - 1; t += 2.4){ const x = a[0] + (c[0] - a[0]) * t / L, z = a[1] + (c[1] - a[1]) * t / L;
+        if (R01() < .62 && free(x, z, 1.2, .3, .6)){ bush(x, z, .85 + R01() * .3); if (R01() < .25) flowers(x, z, 4, 2.4); } }
+    }
+  }
+  // парковки из OSM: асфальт + машины рядами
+  for (const pk of PARK){
+    const shp = new T.Shape(pk.p.map(([x, z]) => new T.Vector2(x, -z))), geo = new T.ShapeGeometry(shp); geo.rotateX(-Math.PI / 2);
+    const m = new T.Mesh(geo, toon(mix(C.car, 0xffffff, .12))); m.position.y = .21; m.receiveShadow = true; world.add(m);
+    const o = obb(pk.p), cs = Math.cos(o.ang), sn = Math.sin(o.ang);
+    for (let v = -o.W / 2 + 3; v < o.W / 2 - 2.5; v += (Math.round((v + o.W / 2) / 6) % 3 === 2 ? 7 : 6)){
+      for (let u = -o.L / 2 + 1.8; u < o.L / 2 - 1.5; u += 3.1){
+        const x = o.cx + u * cs - v * sn, z = o.cz + u * sn + v * cs;
+        if (!pip(x, z, pk.p) || dpoly(x, z, pk.p) < 2.4 || inBuilding(x, z, 1) || R01() > .72) continue;
+        put('box', x, .22, z, .12, .02, 5.2, -(o.ang), 0xFFFFFF, 'f');
+        car(x + cs * 1.55, z + sn * 1.55, o.ang + Math.PI / 2 + (R01() < .5 ? 0 : Math.PI), pick(CFG.CARS), .22);
+      }
+    }
+  }
+  // машины вдоль дворовых проездов
+  for (const s of RS){
+    if (s.type !== 'service') continue;
+    const dx = s.b[0] - s.a[0], dz = s.b[1] - s.a[1], L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L, ang = Math.atan2(dz, dx);
+    for (let t = 4; t < L - 4; t += 6.5){
+      if (R01() > .42) continue; const side = R01() < .5 ? 1 : -1, off = s.w / 2 + 1.5;
+      const x = s.a[0] + ux * t - uz * off * side, z = s.a[1] + uz * t + ux * off * side;
+      if (Math.hypot(x, z) > CFG.R || inBuilding(x, z, 1.8) || inZone(x, z) || occ(x, z, 2.2)) continue;
+      let bad = false; for (const q of gR.near(x, z)){ if (q === s || q.foot) continue; if (dseg(x, z, q.a[0], q.a[1], q.b[0], q.b[1]) < q.w / 2 + (q.side ? CFG.SIDE : 0) + 1.2){ bad = true; break; } }
+      if (bad) continue;
+      put('box', x, 0, z, 6, .2, 3.4, -ang, mix(C.car, 0xffffff, .12), 'f');
+      car(x, z, ang + (R01() < .5 ? 0 : Math.PI), pick(CFG.CARS), .2);
+    }
+  }
+  // детские площадки из OSM
+  for (const pl of PLAY){
+    const shp = new T.Shape(pl.p.map(([x, z]) => new T.Vector2(x, -z))), geo = new T.ShapeGeometry(shp); geo.rotateX(-Math.PI / 2);
+    const m = new T.Mesh(geo, toon(0xF6C78E)); m.position.y = .05; m.receiveShadow = true; world.add(m);
+    const o = obb(pl.p), cs = Math.cos(o.ang), sn = Math.sin(o.ang), at = (u, v) => [o.cx + u * cs - v * sn, o.cz + u * sn + v * cs], ry = -o.ang;
+    let q = at(-o.L * .25, 0); // горка
+    put('box', q[0], 0, q[1], 2.2, 3, 2.2, ry, 0x7FB2FF); put('pyr', q[0], 3, q[1], 2.4, 1.6, 2.4, ry, 0xFF8FB1);
+    put('box', q[0] + cs * 2.4, .8, q[1] + sn * 2.4, 3.6, .3, 1.4, ry + .0, 0xFFD65C);
+    q = at(o.L * .2, -o.W * .15); // качели
+    for (const s of [-1.6, 1.6]) put('box', q[0] - sn * s, 0, q[1] + cs * s, .25, 3.4, .25, ry, 0xFF5A1F);
+    put('box', q[0], 3.3, q[1], .3, .3, 3.6, ry, 0xFF5A1F); put('box', q[0], 1, q[1], .9, .15, .7, ry, 0xFFD65C);
+    q = at(o.L * .2, o.W * .25); put('box', q[0], 0, q[1], 3.2, .5, 3.2, ry, CFG.WOOD); put('box', q[0], .2, q[1], 2.8, .35, 2.8, ry, 0xFFE7A8, 'f'); // песочница
+    occupy(o.cx, o.cz, Math.min(o.L, o.W) / 2);
+    for (let k = 0; k < 3; k++){ q = at((R01() - .5) * o.L * .6, (R01() - .5) * o.W * .6); if (!occ(q[0], q[1], .8)) person(q[0], q[1], .05); }
+  }
+}
+function lamps(C){
+  for (const s of RS){
+    if (!s.car) continue; const dx = s.b[0] - s.a[0], dz = s.b[1] - s.a[1], L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L;
+    for (let t = 8, k = 0; t < L - 4; t += 30, k++){
+      const side = k % 2 ? 1 : -1, off = s.w / 2 + CFG.SIDE - .7, x = s.a[0] + ux * t - uz * off * side, z = s.a[1] + uz * t + ux * off * side;
+      if (Math.hypot(x, z) < CFG.R && !inBuilding(x, z, .6) && !occ(x, z, 1.5)) lamp(x, z, C.sideH);
+    }
+  }
+}
+function green(dens, toy){
+  const R = CFG.R, step = 5.4;
+  for (let x = -R; x <= R; x += step) for (let z = -R; z <= R; z += step){
+    const jx = x + (hash2(x * 7 | 0, z * 3 | 0) - .5) * 3.6, jz = z + (hash2(x * 5 | 0, z * 11 | 0) - .5) * 3.6;
+    if (Math.hypot(jx, jz) > R) continue;
+    const n = noise(jx / 46, jz / 46) * .75 + noise(jx / 13, jz / 13) * .25;
+    const thr = 1 - dens * .62;
+    if (n > thr){ if (free(jx, jz, 3.2, 2.2, 2.6)) tree(jx, jz, .9 + R01() * .45); }
+    else if (n > thr - .1){ if (free(jx, jz, 1.6, 1, 1.2)){ bush(jx, jz, 1 + R01() * .4); if (toy && R01() < .4) flowers(jx + 1.5, jz, 5, 3); } }
+    else if (toy && dens > .5 && n > thr - .18 && R01() < .5){ if (free(jx, jz, 1, 1, 1)) flowers(jx, jz, 6, 4); }
+  }
+}
+function frame(){ // рамка из деревьев за краем квартала — не видно «обрыва»
+  for (let i = 0; i < 1400; i++){ const a = R01() * Math.PI * 2, d = CFG.R + 6 + R01() * 120, x = Math.cos(a) * d, z = Math.sin(a) * d;
+    if (inBuilding(x, z, 2) || nearRoad(x, z, 1.5) || occ(x, z, 2.5)) continue; R01() < .8 ? tree(x, z, .9 + R01() * .6) : bush(x, z, 1.2); }
+}
+function people(ents){
+  for (const e of ents){ if (R01() > .55) continue; const o = 3 + R01() * 3, s = (R01() - .5) * 6, x = e.fx + e.nx * o + e.tx * s, z = e.fz + e.nz * o + e.tz * s; if (!inBuilding(x, z, .6) && !occ(x, z, .9)) person(x, z, .2); }
+  let n = 0; for (const s of RS){ if (!s.side || R01() > .3 || n > 60) continue; const t = R01(), x = s.a[0] + (s.b[0] - s.a[0]) * t, z = s.a[1] + (s.b[1] - s.a[1]) * t, L = Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) || 1, side = R01() < .5 ? 1 : -1, off = s.w / 2 + CFG.SIDE / 2;
+    const px = x - (s.b[1] - s.a[1]) / L * off * side, pz = z + (s.b[0] - s.a[0]) / L * off * side; if (Math.hypot(px, pz) < CFG.R && !inBuilding(px, pz, .5) && !occ(px, pz, .8)){ person(px, pz, CFG.toy.sideH); n++; } }
+}
+function icons(){
+  const used = [];
+  for (const p of POI){
+    if (used.some(u => Math.hypot(u[0] - p.x, u[1] - p.z) < 18)) continue; used.push([p.x, p.z]);
+    const [emo, bg, hex] = ICON[p.kind];
+    let b = null; for (const q of gB.near(p.x, p.z)) if (pip(p.x, p.z, q.p) || dpoly(p.x, p.z, q.p) < 6){ b = q; break; }
+    if (b && CFZ && b.i === CFZ.i) continue;   // над ЦФЗ — только табличка «ЦФЗ»
+    const h = b ? b.h : 4, sp = sprite(iconTex(emo, bg), 9, 9); sp.position.set(p.x, h + 7, p.z); world.add(sp);
+    if (b && b.t !== 2){ // полосатый козырёк у входа
+      let best = null, bd = 1e9; for (let i = 0; i < b.p.length; i++){ const a = b.p[i], c = b.p[(i + 1) % b.p.length], d = dseg(p.x, p.z, a[0], a[1], c[0], c[1]); if (d < bd){ bd = d; best = [a, c]; } }
+      const [a, c] = best, dx = c[0] - a[0], dz = c[1] - a[1], L = Math.hypot(dx, dz); if (L < 5) continue;
+      const tx = dx / L, tz = dz / L; let t = (p.x - a[0]) * tx + (p.z - a[1]) * tz; t = Math.max(2.5, Math.min(L - 2.5, t));
+      let nx = tz, nz = -tx; const fx = a[0] + tx * t, fz = a[1] + tz * t; if (pip(fx + nx * .5, fz + nz * .5, b.p)){ nx = -nx; nz = -nz; }
+      const col = '#' + hex.toString(16).padStart(6, '0'), tex = stripeTex(col); tex.wrapS = T.RepeatWrapping; tex.repeat.set(1.5, 1);
+      const aw = new T.Mesh(new T.BoxGeometry(4.6, .2, 1.8), toon(0xffffff, {map:tex})); aw.position.set(fx + nx * .9, 3.4, fz + nz * .9); aw.rotation.order = 'YXZ'; aw.rotation.y = -Math.atan2(tz, tx); aw.rotation.x = .38; aw.castShadow = true; world.add(aw);
+      for (let k = -2; k <= 2; k++) put('dot', fx + nx * 1.75 + tx * k * 1.05, 3.0, fz + nz * 1.75 + tz * k * 1.05, .55, .45, .55, 0, k % 2 ? 0xffffff : hex);
+    }
+  }
+}
+function courierAt(){
+  const c = CFZ ? [CFZ.cx, CFZ.cz] : [0, 0]; let best = null, bd = 1e9, foot = null;
+  for (const s of RS){ if (s.foot) continue; const dx = s.b[0] - s.a[0], dz = s.b[1] - s.a[1], L2 = dx * dx + dz * dz || 1; let t = ((c[0] - s.a[0]) * dx + (c[1] - s.a[1]) * dz) / L2; t = Math.max(0, Math.min(1, t)); const x = s.a[0] + dx * t, z = s.a[1] + dz * t, d = Math.hypot(x - c[0], z - c[1]);
+    if ((x - c[0]) + (z - c[1]) < 4) continue;   // только сторона к камере — курьер не прячется за домом
+    if (d < bd){ bd = d; best = s; foot = [x, z]; } }
+  if (!best) return [0, 0];
+  const dx = c[0] - foot[0], dz = c[1] - foot[1], L = Math.hypot(dx, dz) || 1, off = Math.max(0, best.w / 2 - 1.6);   // на краю проезда, у ЦФЗ
+  return [foot[0] + dx / L * off, foot[1] + dz / L * off, .27];
+}
+function courier(toy){
+  const [x, z, y0 = .25] = courierAt(), k = 2.65 * .9, g = new T.Group(), m = c => toon(c);
+  const add = (geo, c, px, py, pz, sx, sy, sz) => { const o = new T.Mesh(geo, m(c)); o.position.set(px, py, pz); o.scale.set(sx, sy, sz); o.castShadow = true; g.add(o); };
+  add(GEO.box, 0x2E2B3F, -.12, 0, 0, .16, .5, .18); add(GEO.box, 0x2E2B3F, .12, 0, 0, .16, .5, .18);
+  add(GEO.box, CFG.BRAND, 0, .48, 0, .5, .5, .32); add(GEO.head, 0xFFD5B5, 0, .95, 0, .36, .36, .36); add(GEO.head, CFG.BRAND, 0, 1.13, 0, .38, .24, .38); add(GEO.box, CFG.BRAND, 0, 1.18, .12, .3, .04, .22);
+  add(GEO.box, toy ? 0xFFC21A : CFG.BAG, 0, .5, -.3, .46, .5, .34);
+  g.scale.setScalar(k); g.position.set(x, y0, z); g.rotation.y = .5; world.add(g);
+  const ring = new T.Mesh(new T.TorusGeometry(3.2, .32, 8, 40), new T.MeshBasicMaterial({color:CFG.BRAND})); ring.rotation.x = -Math.PI / 2; ring.position.set(x, y0 + .08, z); world.add(ring);
+  camT.set(x, 0, z);
+  if (CFZ){ const sp = sprite(labelTex('🏪 ЦФЗ', '#FFF1E9'), 15, 6.5); sp.position.set(CFZ.cx, CFZ.h + 9, CFZ.cz); world.add(sp); G.cfzLabel = sp; G.courier = g; G.ring = ring; }
+}
+function makeClouds(){
+  clouds = []; const cg = new T.SphereGeometry(1, 14, 10), cm = toon(0xffffff, {transparent:true, opacity:.9});
+  for (let i = 0; i < 6; i++){ const c = new T.Group(), n = 3 + (i % 3);
+    for (let k = 0; k < n; k++){ const s = (1.4 + R01() * 1.4) * 4.2, o = new T.Mesh(cg, cm); o.scale.set(s, s * .75, s); o.position.set((k * 1.7 - n * .8) * 4.2, R01() * 2.5, (R01() - .5) * 6.7); o.castShadow = true; c.add(o); }
+    c.position.set(camT.x + (R01() - .5) * 260, 85 + R01() * 20, camT.z + (R01() - .5) * 220); c.userData.v = 2 + R01() * 2; world.add(c); clouds.push(c); }
+}
+
+/* ---------- сборка варианта ---------- */
+let cur = null;
+function build(pn){
+  const P = PRESETS[pn], toy = P.toy, C = toy ? CFG.toy : CFG.now; cur = pn;
+  const keep = camT.clone(), had = !!world;
+  if (world){ scene.remove(world); world.traverse(o => { if (o.geometry && !Object.values(GEO).includes(o.geometry)) o.geometry.dispose(); }); }
+  world = new T.Group(); scene.add(world); I = {}; RND = mulberry(20261128); OCC = new Set(); clouds = [];
+  const t0 = performance.now();
+  ground(C); roads(C, toy); buildings(C, toy);
+  const ents = entrances(toy, P.yards);
+  if (P.yards) yards(ents);
+  if (P.lamps) lamps(C);
+  if (P.green) green(P.green, toy);
+  if (P.frame) frame();
+  if (P.people) people(ents);
+  if (P.icons) icons();
+  courier(toy);
+  if (had) camT.copy(keep);
+  if (P.clouds) makeClouds();
+  const n = flush();
+  for (const f of HOOK.build) f(pn);
+  document.getElementById('hint').innerHTML = P.hint;
+  document.querySelectorAll('#btns button').forEach(b => b.classList.toggle('on', b.dataset.p === pn));
+  STATS.base = `объектов ${n} · собрано за ${Math.round(performance.now() - t0)} мс`;
+  try { localStorage.setItem('courier-design-city-preset', pn); } catch (e) {}
+}
+const STATS = {base:''};
+
+/* ---------- камера и управление ---------- */
+function resize(){ r.setSize(innerWidth, innerHeight, false); r.domElement.style.width = innerWidth + 'px'; r.domElement.style.height = innerHeight + 'px'; }
+addEventListener('resize', resize); resize();
+const cv = r.domElement; let drag = null;
+cv.addEventListener('pointerdown', e => { drag = {x:e.clientX, y:e.clientY}; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener('pointermove', e => { if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag = {x:e.clientX, y:e.clientY};
+  const wpp = viewW() / innerWidth; camT.x -= (Math.cos(AZ) * dx - Math.sin(AZ) * dy / Math.sin(EL)) * wpp; camT.z -= (-Math.sin(AZ) * dx - Math.cos(AZ) * dy / Math.sin(EL)) * wpp;
+  const d = Math.hypot(camT.x, camT.z); if (d > CFG.R){ camT.x *= CFG.R / d; camT.z *= CFG.R / d; } });
+cv.addEventListener('pointerup', () => { drag = null; });
+cv.addEventListener('wheel', e => { e.preventDefault(); zoom = Math.max(40, Math.min(420, zoom * Math.exp(e.deltaY * .0012))); }, {passive:false});
+document.getElementById('zin').onclick = () => { zoom = Math.max(40, zoom / 1.35); };
+document.getElementById('zout').onclick = () => { zoom = Math.min(420, zoom * 1.35); };
+document.querySelectorAll('#btns button').forEach(b => b.onclick = () => build(b.dataset.p));
+function viewW(){ const asp = innerWidth / innerHeight; return asp < 1 ? zoom : zoom * asp; }
+let last = performance.now(), fpsA = 60;
+function frameLoop(now){
+  const dt = Math.min(.05, (now - last) / 1000); last = now; fpsA += ((1 / Math.max(dt, .001)) - fpsA) * .05;
+  const asp = innerWidth / innerHeight; let hw, hh; if (asp < 1){ hw = zoom / 2; hh = hw / asp; } else { hh = zoom / 2; hw = hh * asp; }
+  cam.left = -hw; cam.right = hw; cam.top = hh; cam.bottom = -hh; cam.updateProjectionMatrix();
+  const RD = 900; cam.position.set(camT.x + Math.sin(AZ) * Math.cos(EL) * RD, Math.sin(EL) * RD, camT.z + Math.cos(AZ) * Math.cos(EL) * RD); cam.lookAt(camT);
+  const [sx, sy, sz] = CFG.sun.dir; sun.position.set(camT.x + sx * 3, sy * 3, camT.z + sz * 3); sun.target.position.copy(camT);
+  const sh = Math.max(hw, hh) * 1.25; Object.assign(sun.shadow.camera, {left:-sh, right:sh, top:sh, bottom:-sh, near:1, far:700}); sun.shadow.camera.updateProjectionMatrix();
+  for (const c of clouds){ c.position.x += c.userData.v * dt; if (c.position.x > camT.x + 200) c.position.x = camT.x - 200; }
+  for (const f of HOOK.frame) f(dt, now / 1000);
+  r.render(scene, cam);
+  document.getElementById('stats').textContent = `${STATS.base} · ${Math.round(fpsA)} к/с · вызовов ${r.info.render.calls} · зум ${Math.round(zoom)} м`;
+  requestAnimationFrame(frameLoop);
+}
+
+(async () => {
+  D = await fetch('../../data.json').then(x => x.json());
+  DT = await fetch('../../detail.json').then(x => x.ok ? x.json() : {}).catch(() => ({}));
+  prep();
+  let p0 = 'tycoon'; try { const s = localStorage.getItem('courier-design-city-preset'); if (s && PRESETS[s]) p0 = s; } catch (e) {}
+  const q = new URLSearchParams(location.search).get('p'); if (q && PRESETS[q]) p0 = q;
+  const z = +new URLSearchParams(location.search).get('z'); if (z) zoom = z;
+  build(p0); document.getElementById('load').remove();
+  window.__city = {build, camT, setZoom:v => zoom = v, getZoom:() => zoom, CFG, T, scene, cam, renderer:r, GEO, G, HOOK, clearArea,
+    toon, flatMat, mix, sprite, labelTex, iconTex, stripeTex, canvasTex, rr, mulberry, pip, dpoly, dseg,
+    inBuilding, nearRoad, inZone, data:() => ({RS, BL, ZONES, CFZ, PARK, PLAY}), preset:() => cur,
+    info:() => ({BL:BL.length, RS:RS.length, ENT:ENT.length, PARK:PARK.length, PLAY:PLAY.length, POI:POI.length})};
+  window.dispatchEvent(new Event('city-ready'));
+  requestAnimationFrame(frameLoop);
+})().catch(e => { console.error(e);
+  const u = 'http://localhost:8765/lab/design/city_toy.html';
+  document.getElementById('load').innerHTML = location.protocol === 'file:'
+    ? `Открой страницу через сервер игры:<br><a href="${u}">${u}</a>`
+    : 'Ошибка: ' + e.message; });
+})();
+</script>
+<script src="plots.js"></script>
+</body>
+</html>

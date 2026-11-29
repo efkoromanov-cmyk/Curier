@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><title>Главные улицы v4</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{margin:0;background:#EEF3E6;font:14px system-ui,sans-serif}p{margin:6px 12px}canvas{display:block;margin:0 12px 12px;border-radius:10px}</style></head><body>
+<p id="t">…</p><canvas id="c"></canvas>
+<script>
+(async () => {
+  const D = await fetch('../../prototype/data.json').then(r => r.json()), N = await fetch('../net.json').then(r => r.json());
+  const H = +(new URLSearchParams(location.search).get('h') || 1000), x0 = -1250, x1 = 3050, y0 = -3350, y1 = 3000, W = Math.round(H * (x1 - x0) / (y1 - y0));
+  const c = document.getElementById('c'); c.width = W * 2; c.height = H * 2; c.style.width = W + 'px'; c.style.height = H + 'px';
+  document.getElementById('t').textContent = JSON.stringify(N.stat);
+  const g = c.getContext('2d'); g.scale(2 * W / (x1 - x0), 2 * H / (y1 - y0)); g.translate(-x0, y1);
+  const poly = (p, close) => { g.beginPath(); g.moveTo(p[0], -p[1]); for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], -p[i + 1]); if (close) g.closePath(); };
+  g.fillStyle = '#DCEBC8'; g.fillRect(x0, -y1, x1 - x0, y1 - y0);
+  for (const [k, p] of D.a){ g.fillStyle = k === 'w' ? '#8EC9EE' : '#C6E3AE'; poly(p, 1); g.fill(); }
+  g.fillStyle = '#B7A9C9'; for (const b of D.b){ poly(b[0], 1); g.fill(); }
+  g.strokeStyle = '#8A8FA0'; g.lineWidth = 4; for (const [t, , , p] of D.r){ if (['service', 'footway', 'path', 'steps', 'track'].includes(t)) continue; poly(p); g.stroke(); }
+  for (const [a, b, r, , br, pts] of N.e){
+    const p = [...N.v[a], ...pts, ...N.v[b]]; g.strokeStyle = br ? '#2B7BD6' : r >= 3 ? 'rgba(217,72,59,.85)' : 'rgba(224,138,46,.9)'; g.lineWidth = 16; g.lineCap = 'round'; g.lineJoin = 'round'; poly(p); g.stroke(); }
+  const deg = N.v.map(() => 0); N.e.forEach(([a, b]) => { deg[a]++; deg[b]++; });
+  N.v.forEach(([x, y], i) => { g.fillStyle = deg[i] >= 3 ? '#1B1530' : '#FFFFFF'; g.beginPath(); g.arc(x, -y, deg[i] >= 3 ? 22 : 16, 0, 7); g.fill(); g.strokeStyle = '#1B1530'; g.lineWidth = 5; g.stroke(); });
+  document.title = 'ready';
+})();
+</script></body></html>

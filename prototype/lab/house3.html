@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Эталон: современный дом</title>
+<style>html,body{margin:0;height:100%;background:#dfe9ef;overflow:hidden;font:14px sans-serif}
+#ui{position:fixed;left:12px;top:12px;background:#fffe;padding:8px 12px;border-radius:10px;max-width:460px;line-height:1.4}
+#ui b.ok{color:#2c8a3e} #ui b.bad{color:#c0392b}</style></head>
+<body><div id="ui">Современный дом v1 (по Большой Московской, 136) · мышь: крутить · колесо: приблизить<br><span id="chk"></span></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+/* ===== Эталон современного дома: 9 этажей + коммерческий первый, 5 секций, ≈80 × 14 м (как в OSM). Всё на сетке, всё проверяется ===== */
+const T = THREE;
+const R = new T.WebGLRenderer({antialias:true}); R.setSize(innerWidth,innerHeight); R.setPixelRatio(devicePixelRatio);
+R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap; document.body.appendChild(R.domElement);
+const S = new T.Scene(); S.background = new T.Color(0xdfe9ef);
+const cam = new T.PerspectiveCamera(28, innerWidth/innerHeight, 1, 3000);
+S.add(new T.HemisphereLight(0xf4f8ff, 0xb9ae94, .7));
+const sun = new T.DirectionalLight(0xffe6c2, .7); sun.position.set(-80,90,-60); sun.castShadow = true;
+sun.shadow.mapSize.set(4096,4096); sun.shadow.bias = -.0004; Object.assign(sun.shadow.camera,{left:-95,right:95,top:95,bottom:-95,far:420}); S.add(sun);
+const fill = new T.DirectionalLight(0xdfe8ff, .25); fill.position.set(70,40,60); S.add(fill);
+
+let seed = 23; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const pick = a => a[Math.floor(rnd()*a.length)];
+const C = {panel:'#d9cdbb', seam:'#c7baa6', dark:'#4a4c51', darkLine:'#3f4146', orange:0xe0773a, red:0xc9502f, brown:0x7a3a2a, graph:0x3a3c41, graph2:0x46484d,
+  glass:0x6f8fae, glassHi:0xa9c0d6, frame:0x34363a, metal:0x55595e, pave:0xbab6ae, pave2:0xa9a59d, asph:0x5b5d63, asph2:0x66686e, path:0x6a6c72, curb:0xd9d7d0,
+  grass:0x93bf63, line:0xf4f4f0, yellow:0xf2c230, rubber:0x3a3a3e, rubber2:0x7a3434, wood:0xc9a25a, plant:0x4f8a35, plant2:0x6aa543, plant3:0x3f7a3a, lamp:0x5d6066, urn:0x3d4045};
+
+const M = {}; const mat = c => M[c] || (M[c] = new T.MeshLambertMaterial({color:c}));
+const MF = {}; const matF = c => MF[c] || (MF[c] = new T.MeshLambertMaterial({color:c, flatShading:true}));
+function canv(fn,w=128,h=128){ const c = document.createElement('canvas'); c.width = w; c.height = h; fn(c.getContext('2d'),w,h); return c; }
+const CAN = {
+  panel: canv((g)=>{ g.fillStyle = C.panel; g.fillRect(0,0,128,128); g.fillStyle = C.seam; g.fillRect(0,0,128,2); g.fillRect(0,0,2,128); g.fillRect(64,0,1,128); }),   /* панель 3 × 2,9 м со швами */
+  dark: canv((g)=>{ g.fillStyle = C.dark; g.fillRect(0,0,128,128); g.fillStyle = C.darkLine; for (let y=0;y<128;y+=32) g.fillRect(0,y,128,2); }),
+  glass: canv((g,w,h)=>{ const q = g.createLinearGradient(0,0,0,h); q.addColorStop(0,'#a9c3da'); q.addColorStop(.55,'#6f8fae'); q.addColorStop(1,'#56728f'); g.fillStyle = q; g.fillRect(0,0,w,h);
+    g.fillStyle = 'rgba(255,255,255,.18)'; g.beginPath(); g.moveTo(0,h*.9); g.lineTo(w*.5,0); g.lineTo(w*.75,0); g.lineTo(w*.2,h); g.lineTo(0,h); g.fill(); })};
+function texMat(k,rx,ry){ const t = new T.CanvasTexture(CAN[k]); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(rx,ry); return new T.MeshLambertMaterial({map:t}); }
+function add(m,p,x,y,z){ m.position.set(x,y,z); m.castShadow = m.receiveShadow = true; (p||S).add(m); return m; }
+function box(w,h,d,c,x,y,z,p){ return add(new T.Mesh(new T.BoxGeometry(w,h,d), typeof c==='object'?c:mat(c)),p,x,y+h/2,z); }
+function rbox(w,h,d,r,c,x,y,z,p){ r = Math.min(r,w/2-.005,h/2-.005,d/2-.005); const s = new T.Shape(), a = w/2-r, b = h/2-r;
+  s.moveTo(-a,-b); s.lineTo(a,-b); s.lineTo(a,b); s.lineTo(-a,b); s.lineTo(-a,-b);
+  const g = new T.ExtrudeGeometry(s,{depth:d-2*r, bevelEnabled:true, bevelThickness:r, bevelSize:r, bevelSegments:2, curveSegments:4});
+  g.translate(0,0,-(d-2*r)/2); return add(new T.Mesh(g, typeof c==='object'?c:mat(c)),p,x,y+h/2,z); }
+function cyl(r,h,c,x,y,z,p,seg=14){ return add(new T.Mesh(new T.CylinderGeometry(r,r,h,seg),mat(c)),p,x,y+h/2,z); }
+function grp(x,y,z,ry,p){ const g = new T.Group(); g.position.set(x,y,z); g.rotation.y = ry||0; (p||S).add(g); return g; }
+function ico(r,c,x,y,z,p,sy=1){ const m = add(new T.Mesh(new T.IcosahedronGeometry(r,0),matF(c)),p,x,y,z); m.scale.y = sy; m.rotation.set(rnd()*3,rnd()*3,0); return m; }
+function bush(x,y,z,s,p){ const g = grp(x,y,z,0,p); ico(.32*s,C.plant,0,.3*s,0,g); ico(.24*s,C.plant2,.28*s,.24*s,.08*s,g); ico(.24*s,C.plant3,-.26*s,.22*s,-.06*s,g); return g; }
+function textTex(text, bg, fg, w=512, h=64, size=36){ return new T.CanvasTexture(canv((g)=>{ g.fillStyle = bg; g.fillRect(0,0,w,h); g.fillStyle = fg; g.font = `bold ${size}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text,w/2,h/2+2); },w,h)); }
+
+/* ===== реестр проверки ===== */
+const PARTS = [], SOLID = [], FACING = [], INNER = [];
+const part = (name, obj) => (PARTS.push({name, obj}), obj);
+const solid = (name,x0,x1,y0,y1,z0,z1) => SOLID.push({name, b:new T.Box3(new T.Vector3(x0,y0,z0), new T.Vector3(x1,y1,z1))});
+
+/* ===== размеры ===== */
+const SEC = 5, SW = 16, LEN = SEC*SW, DEP = 14, FRONT = DEP/2, BACK = -DEP/2;   /* FRONT (+z) — магазины и парковка; BACK (−z) — подъезды и двор к Большой Московской */
+const GH = 4.2, FH = 2.9, FL = 9, HT = GH + FL*FH, PAR = .6;
+const yF = f => GH + f*FH;
+const SK = .15;                                                                       /* облицовка: окна утоплены на 15 см */
+const OPEN = {front:[], back:[], left:[], right:[]}, CUT = {front:[], back:[]}, GHOLES = {front:[], back:[]};
+const secX = s => -LEN/2 + SW*s;
+
+/* ===== окно: тёмная рама, 2–3 створки, шторы разного цвета (у каждого жильца свои) ===== */
+const GLASS_W = new T.MeshLambertMaterial({color:C.glass, transparent:true, opacity:.78});   /* стекло окна: шторы за ним видны */
+function win(p, x, y, z, ry, w, h, o={}){ const g = grp(x,y,z,ry,p), f = .08, fc = C.frame;
+  box(w,h,.02,GLASS_W,0,0,.03,g);
+  if (o.curtain !== false){ const cc = pick([0xf2eee6,0xe8dcc4,0xb9c9d9,0xd9b9a9,0xf2eee6,0x9aa9b9]); box(w*.18,h*.9,.01,cc,-w/2+w*.09,h*.05,.012,g); box(w*.18,h*.9,.01,cc,w/2-w*.09,h*.05,.012,g); }   /* шторы за стеклом */
+  box(w*.2,h*.7,.01,C.glassHi,-w*.05,h*.2,.046,g);
+  box(w+2*f,f,.08,fc,0,-f,.05,g); box(w+2*f,f,.08,fc,0,h,.05,g); box(f,h,.08,fc,-w/2-f/2,0,.05,g); box(f,h,.08,fc,w/2+f/2,0,.05,g);   /* рама в глубине проёма: от стены 0,01–0,09 при облицовке 0,15 */
+  const n = w > 1.7 ? 3 : w > 1 ? 2 : 1; for (let i=1;i<n;i++) box(.06,h,.07,fc,-w/2+w*i/n,0,.045,g);
+  if (o.sill !== false){ const s = box(w+.16,.04,.27,C.graph2,0,-f-.05,.135,g); s.rotation.x = .08; }   /* отлив выходит за облицовку на 0,12 */
+  if (o.ac){ rbox(.8,.5,.3,.05,0xf2f2ef,0,-.72,SK+.16,g); box(.5,.3,.01,0xcfcfcf,0,-.62,SK+.315,g); }   /* кондиционер висит на облицовке */
+  return g; }
+
+/* ===== остеклённая колонна лоджий во всю высоту ===== */
+function glazedCol(p, x, z, ry, name, CW=3.6, CP=.6){ const g = part(name, grp(x,0,z,ry,p)), H = HT-GH;
+  const gm = texMat('glass',1,FL); box(CW,H,CP,gm,0,GH,CP/2,g);
+  [-CW/2+.06, -.6, .6, CW/2-.06].forEach(xx=>box(.12,H,.12,C.graph,xx,GH,CP-.02,g));
+  [-CW/2+.06, CW/2-.06].forEach(xx=>box(.12,H,.12,C.graph,xx,GH,.08,g));
+  for (let f=0; f<FL; f++){ box(CW+.04,.22,CP+.02,C.graph,0,yF(f)-.11,CP/2+.01,g); box(CW,.06,.06,C.graph,0,yF(f)+1.05,CP+.02,g); }
+  box(CW+.1,.4,CP+.05,C.graph,0,HT-.4,CP/2+.025,g); return g; }
+
+/* ===== колонна открытых лоджий: тёмные боковины и ограждения, оранжевая задняя стена, вещи жильцов ===== */
+function loggiaCol(p, x, z, ry, name, CW=3.6, CP=1){ const g = part(name, grp(x,0,z,ry,p)), H = HT-GH;
+  box(CW-.4,H,.02,C.orange,0,GH,.01,g);
+  [-1,1].forEach(k=>box(.2,H,CP,C.graph,k*(CW/2-.1),GH,CP/2,g));
+  for (let f=0; f<FL; f++){ const y = yF(f);
+    box(CW,.18,CP,C.graph2,0,y-.18,CP/2,g);
+    const pan = box(CW-.4,1.05,.06,C.graph,0,y,CP-.05,g);
+    win(g,-.75,y+.1,.02,0,.8,2.3,{sill:false, curtain:rnd()<.6}); win(g,.6,y+.9,.02,0,1.2,1.5,{sill:false});
+    const k = rnd(), items = grp(0,y,0,0,g);
+    if (k < .3){ for (let i=0;i<3;i++){ cyl(.15,.25,0x8a5a3c,-1+i*.55,0,.55,items,8); bush(-1+i*.55,.2,.55,.6,items); } }
+    else if (k < .45){ const r = cyl(.012,2.6,0xeeeeee,0,0,.5,items,4); r.rotation.z = Math.PI/2; r.position.y = 1.9; [0xffffff,0x6fb3e0,0xf2a3b5].forEach((c,i)=>box(.38,.5,.02,c,-.7+i*.7,1.35,.5,items)); }
+    else if (k < .6){ box(1.2,.04,.04,0x2f2f33,.3,.45,.5,items); [[-.2,.35],[.8,.35]].forEach(([a,b])=>{ const w = cyl(.33,.04,0x2f2f33,a,0,.5,items,14); w.rotation.x = Math.PI/2; w.position.y = b; }); }   /* велосипед */
+    else if (k < .72){ rbox(.5,.45,.5,.06,0xd94b3d,.9,0,.5,items); box(.6,.05,.6,0xf2f2ef,-.6,.7,.45,items); [-.85,-.35].forEach(xx=>box(.04,.7,.04,C.metal,xx,0,.45,items)); }   /* кресло и столик */
+    INNER.push([name+' э'+(f+2)+' вещи', items, pan]); }
+  box(CW+.1,.35,CP+.05,C.graph,0,HT-.35,CP/2+.025,g); return g; }
+
+/* ===== подъезд: оранжевый портал, стеклянные двери, тёмный козырёк, вход без ступеней ===== */
+function entrance(p, x, z, ry, n){ const g = part('подъезд '+n, grp(x,0,z,ry,p));
+  box(3.4,3.6,.12,C.orange,0,0,.06,g);
+  box(1.8,2.4,.04,C.glass,0,.15,.14,g); box(1.8,.55,.04,C.glass,0,2.68,.14,g);
+  [[2.0,.1,0,2.55],[2.0,.1,0,3.23]].forEach(([w,h,xx,y])=>box(w,h,.1,C.frame,xx,y,.17,g)); [-.95,.95].forEach(xx=>box(.1,3.18,.1,C.frame,xx,.15,.17,g)); box(.06,2.4,.08,C.frame,0,.15,.17,g);
+  [-.12,.12].forEach(xx=>box(.04,.9,.05,0xb9bcc2,xx,.9,.2,g));
+  box(.2,.3,.04,C.metal,1.45,1.3,.14,g);                                                               /* домофон */
+  rbox(3.8,.18,1.86,.03,C.graph,0,3.4,SK+.93,g); const l = box(.5,.04,.25,0xfff3c4,0,3.36,.6,g); l.material = new T.MeshBasicMaterial({color:0xfff3c4});
+  box(.6,.42,.04,0x2f5d9e,-2.25,2.4,SK+.02,g); box(.44,.04,.01,0xffffff,-2.25,2.55,SK+.045,g); box(.3,.04,.01,0xffffff,-2.25,2.45,SK+.045,g);
+  return g; }
+
+/* ===== витрина магазина первого этажа с вывеской ===== */
+function shop(p, x, z, ry, name, label, color){ const g = part('магазин '+name, grp(x,0,z,ry,p)), W = 14.6;
+  box(W,.3,.1,C.graph,0,0,.05,g); box(W,3.1,.04,C.glass,0,.3,.06,g);
+  for (let i=0;i<=7;i++) box(.12,3.2,.14,C.frame,-W/2+i*W/7,.25,.09,g); box(W,.12,.14,C.frame,0,3.4,.09,g);
+  box(2.2,2.6,.06,C.graph,0,.3,.1,g); box(1,2.4,.04,C.glass,-.52,.35,.15,g); box(1,2.4,.04,C.glass,.52,.35,.15,g); box(.04,.6,.05,0xb9bcc2,-.1,1.2,.19,g); box(.04,.6,.05,0xb9bcc2,.1,1.2,.19,g);
+  const sg = new T.Mesh(new T.BoxGeometry(6,.5,.1), [mat(color),mat(color),mat(color),mat(color),new T.MeshBasicMaterial({map:textTex(label, '#'+color.toString(16).padStart(6,'0'), '#ffffff')}),mat(color)]);
+  add(sg,g,0,3.55+.25,SK+.06); return g; }
+
+function bench(x, z, ry, face, name){ const g = part(name, grp(x,0,z,ry));
+  rbox(1.6,.08,.45,.02,0x9a6a3e,0,.42,0,g); const b = rbox(1.6,.36,.06,.02,0x9a6a3e,0,.55,-.21,g); b.rotation.x = -.12;
+  [-.65,.65].forEach(dx=>{ box(.08,.42,.4,C.graph,dx,0,0,g); box(.08,.5,.06,C.graph,dx,.42,-.21,g); }); FACING.push({name, g, face}); return g; }
+function urn(x,z,name){ const g = part(name, grp(x,0,z)); cyl(.2,.6,C.urn,0,0,0,g,12); cyl(.22,.05,C.metal,0,.6,0,g,12); return g; }
+function lamp(x,z,ry,name){ const g = part(name, grp(x,0,z,ry)); cyl(.15,.3,C.lamp,0,0,0,g); cyl(.08,7.5,C.lamp,0,.3,0,g); const a = box(1.6,.08,.1,C.lamp,.75,7.6,0,g); a.rotation.z = .12;
+  box(.7,.12,.3,C.lamp,1.6,7.75,0,g); const b = box(.6,.03,.24,0xfff8dc,1.6,7.73,0,g); b.material = new T.MeshBasicMaterial({color:0xfff8dc}); return g; }
+function sign(x,z,ry,kind,name){ const g = part(name, grp(x,0,z,ry)); cyl(.04,2.3,C.metal,0,0,0,g,8);
+  const c = canv((q)=>{ q.fillStyle = '#2f62b8'; q.fillRect(0,0,64,64); q.strokeStyle = '#fff'; q.lineWidth = 3; q.strokeRect(3,3,58,58); q.fillStyle = '#fff';
+    if (kind === 'P' || kind === 'inv'){ q.font = 'bold 44px sans-serif'; q.textAlign = 'center'; q.fillText(kind==='P'?'P':'♿',32,48); }
+    else { q.beginPath(); q.moveTo(32,8); q.lineTo(58,54); q.lineTo(6,54); q.fill(); q.fillStyle = '#222'; q.fillRect(28,24,8,20); } },64,64);
+  const m = new T.Mesh(new T.BoxGeometry(.6,.6,.03), [mat(0xcccccc),mat(0xcccccc),mat(0xcccccc),mat(0xcccccc),new T.MeshLambertMaterial({map:new T.CanvasTexture(c)}),mat(0xcccccc)]); add(m,g,0,2.2,.04); return g; }
+function decal(text, x, z, w, h, ry, color='#f2c230'){ const m = new T.Mesh(new T.PlaneGeometry(w,h), new T.MeshBasicMaterial({map:new T.CanvasTexture(canv((q)=>{ q.fillStyle = color; q.font = 'bold 44px sans-serif'; q.textAlign = 'center'; q.fillText(text,128,48); },256,64)), transparent:true}));
+  m.rotation.x = -Math.PI/2; m.rotation.z = ry||0; m.position.set(x,.07,z); S.add(m); }
+const MARKERS = [];
+function ring(x,z,color,icon){ const g = grp(x,0,z); const r = new T.Mesh(new T.RingGeometry(.55,.72,32), new T.MeshBasicMaterial({color, transparent:true, opacity:.9})); r.rotation.x = -Math.PI/2; r.position.y = .08; g.add(r);
+  const sp = new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(canv((q)=>{ q.font = '48px sans-serif'; q.textAlign = 'center'; q.fillText(icon,32,50); },64,64))})); sp.scale.set(.9,.9,1); sp.position.y = 1.6; g.add(sp); MARKERS.push(sp); return g; }
+/* молодые деревья (новый район) и взрослые у дороги — с гранями */
+function tree(x,z,s,name,kind){ kind = kind || pick(['young','young','round','birch']); const g = grp(x,0,z);
+  const tr = part(name+' ствол', grp(0,0,0,0,g)), cr = part(name+' крона', grp(0,0,0,0,g));
+  if (kind === 'young'){ cyl(.08*s,2.2*s,0x7a5a42,0,0,0,tr,6); [-1,1].forEach(k=>{ const st = cyl(.025,1.4,0xb9a27a,k*.35,0,0,tr,4); st.rotation.z = k*.25; }); ico(.75*s,pick([0x6aa543,0x7cb84f]),0,2.6*s,0,cr,1.3); }
+  else if (kind === 'birch'){ cyl(.13*s,3.2*s,0xf2f0ea,0,0,0,tr,8); for (let i=0;i<4;i++) box(.14*s,.06*s,.14*s,0x333333,0,(.5+i*.6)*s,0,tr); ico(1.2*s,0x8cc35a,0,4*s,0,cr,1.35); }
+  else { cyl(.22*s,2.2*s,0x7a5a42,0,0,0,tr,8); ico(1.5*s,0x5fa64e,0,3.4*s,0,cr); ico(1.1*s,0x7cc05f,.9*s,3.9*s,.3*s,cr); ico(1.1*s,0x4f9a45,-.85*s,3.7*s,-.3*s,cr); }
+  return g; }
+function car(x,z,ry,name){ const g = part(name, grp(x,0,z,ry)), c = pick([0xd94b3d,0x3f6fd1,0xf2f2ef,0xe8b93a,0x9aa0a6,0x2f2f33,0x6aa08a,0x1f1f22]), t = pick(['sedan','sedan','hatch','suv']);
+  const L = t==='suv'?4.6:t==='hatch'?3.8:4.3, H = t==='suv'?.95:.75;
+  rbox(L,H,1.85,.25,c,0,.3,0,g); rbox(t==='hatch'?2.4:2.3,.65,1.65,.22,c,t==='hatch'?-.45:-.15,.3+H-.05,0,g); rbox(t==='hatch'?2.45:2.35,.48,1.7,.18,C.glass,t==='hatch'?-.45:-.15,.3+H,0,g);
+  [[-L/2+.75,.88],[L/2-.75,.88],[-L/2+.75,-.88],[L/2-.75,-.88]].forEach(([a,b])=>{ const w = cyl(.36,.24,0x2a2a2e,0,0,0,g,14); w.rotation.x = Math.PI/2; w.position.set(a,.36,b); }); return g; }
+function curbX(z,x0,x1,gaps=[]){ let a = x0; [...gaps,[x1,x1]].sort((p,q)=>p[0]-q[0]).forEach(([g0,g1])=>{ if (g0 > a+.05) box(g0-a,.12,.15,C.curb,(a+g0)/2,0,z,S); a = Math.max(a,g1); }); }
+function curbZ(x,z0,z1,gaps=[]){ let a = z0; [...gaps,[z1,z1]].sort((p,q)=>p[0]-q[0]).forEach(([g0,g1])=>{ if (g0 > a+.05) box(.15,.12,g0-a,C.curb,x,0,(a+g0)/2,S); a = Math.max(a,g1); }); }
+function slab(x0,x1,z0,z1,name,c=C.pave,h=.05){ box(x1-x0,h,z1-z0,c,(x0+x1)/2,0,(z0+z1)/2,S); if (name) solid(name,x0,x1,0,h,z0,z1); }
+function zebraX(x0,x1,z0,z1){ for (let z=z0+.4; z<z1-.3; z+=1) box(x1-x0,.012,.5,C.line,(x0+x1)/2,.06,z+.25,S); }   /* поток вдоль x */
+function zebraZ(x0,x1,z0,z1){ for (let x=x0+.4; x<x1-.3; x+=1) box(.5,.012,z1-z0,C.line,x+.25,.06,(z0+z1)/2,S); }   /* поток вдоль z */
+
+/* ===== коробка дома: тёмный первый этаж, оранжевая полоса, светлые панели, оранжевая полоса под парапетом ===== */
+const house = grp(0,0,0);
+const mats = (k, w, h, d, rx, ry)=>{ const side = texMat(k,d/rx,h/ry), face = texMat(k,w/rx,h/ry), top = mat(0x9a9da3); return [side,side,top,top,face,face]; };
+add(new T.Mesh(new T.BoxGeometry(LEN,GH-.45,DEP), mats('dark',LEN,GH-.45,DEP,3,1.2)), house, 0, (GH-.45)/2, 0);
+box(LEN,.45,DEP,C.orange,0,GH-.45,0,house);
+add(new T.Mesh(new T.BoxGeometry(LEN,HT-GH-.4,DEP), mats('panel',LEN,HT-GH-.4,DEP,3,2.9)), house, 0, GH+(HT-GH-.4)/2, 0);
+box(LEN,.4,DEP,C.orange,0,HT-.4,0,house);
+solid('стены', -LEN/2, LEN/2, 0, HT, BACK, FRONT);
+box(LEN-.6,.06,DEP-.6,0x8f9298,0,HT,0,house);
+box(LEN+2*SK,PAR,.3+SK,0xd9cdbb,0,HT,FRONT+SK-(.3+SK)/2,house); box(LEN+2*SK,PAR,.3+SK,0xd9cdbb,0,HT,BACK-SK+(.3+SK)/2,house); box(.3+SK,PAR,DEP-.6,0xd9cdbb,-LEN/2-SK+(.3+SK)/2,HT,0,house); box(.3+SK,PAR,DEP-.6,0xd9cdbb,LEN/2+SK-(.3+SK)/2,HT,0,house);
+rbox(LEN+2*SK+.2,.1,DEP+2*SK+.2,.02,C.graph,0,HT+PAR,0,house);
+solid('парапет 0',-LEN/2-SK-.1,LEN/2+SK+.1,HT,HT+PAR+.1,FRONT-.3,FRONT+SK+.1); solid('парапет 1',-LEN/2-SK-.1,LEN/2+SK+.1,HT,HT+PAR+.1,BACK-SK-.1,BACK+.3);
+solid('парапет л',-LEN/2-SK-.1,-LEN/2+.3,HT,HT+PAR+.1,BACK,FRONT); solid('парапет п',LEN/2-.3,LEN/2+SK+.1,HT,HT+PAR+.1,BACK,FRONT);
+/* ограждение по крыше и машинные помещения лифтов над каждым подъездом */
+{ const RX = LEN/2-1, RZ = DEP/2-1;   /* ограждение по краю крыши: 4 пролёта, каждый — своя деталь */
+  [[-RX,RZ,RX,RZ],[-RX,-RZ,RX,-RZ],[-RX,-RZ+.1,-RX,RZ-.1],[RX,-RZ+.1,RX,RZ-.1]].forEach(([x0,z0,x1,z1],i)=>{ const g = part('ограждение крыши #'+i, grp(0,HT+.06,0,0,house)), len = Math.hypot(x1-x0,z1-z0), n = Math.round(len/2), al = x1!==x0;
+    for (let k=0;k<=n;k++) box(.05,1.1,.05,C.metal,x0+(x1-x0)*k/n,0,z0+(z1-z0)*k/n,g); box(al?len:.05,.05,al?.05:len,C.metal,(x0+x1)/2,1.1,(z0+z1)/2,g); }); }
+for (let s=0; s<SEC; s++){ const m = part('машинное помещение '+(s+1), grp(secX(s)+3.2, HT+.06, BACK+3.6)); box(3.4,2.4,2.8,texMat('panel',3.4/3,2.4/2.9),0,0,0,m); box(3.6,.15,3,C.graph,0,2.4,0,m); box(.9,1.9,.04,C.graph,0,0,1.42,m);
+  [[8,-1],[13,1.5]].forEach(([dx,dz],i)=>{ const v = part(`вентблок ${s+1} ${i}`, grp(secX(s)+dx, HT+.06, dz)); box(.8,1,.8,0xd9cdbb,0,0,0,v); box(.95,.08,.95,C.graph,0,1,0,v); }); }
+
+/* ===== фасад к Большой Московской (BACK): [подъезд под открытыми лоджиями | окно окно | остеклённая колонна | окно] ===== */
+const SURR = [null, C.orange, C.red, null, C.brown, C.orange];
+function accentWin(x, f, z, ry, name, w=1.6){ const y = yF(f), side = ry ? 'back' : 'front', pat = f === FL-1 ? null : SURR[(Math.round(x/2)+f*2+ (ry?1:0)*3) % SURR.length];
+  const ac = rnd() < .15 && !pat;
+  OPEN[side].push({u: ry ? -x : x, y: y+.85, w, h: 1.55, acc: pat, ay: y+.45});
+  part(name, win(house, x, y+.85, z, ry, w, 1.55, {ac})); }
+for (let s=0; s<SEC; s++){ const x0 = secX(s);
+  loggiaCol(house, x0+3.2, BACK, Math.PI, `лоджии п${s+1}`); entrance(house, x0+3.2, BACK, Math.PI, s+1);
+  glazedCol(house, x0+11.4, BACK, Math.PI, `остекление двор п${s+1}`);
+  for (let f=0; f<FL; f++){ [6.4,8.2].forEach(dx=>accentWin(x0+dx, f, BACK, Math.PI, `окно двор п${s+1} э${f+2} ${dx}`, 1.4)); accentWin(x0+14.6, f, BACK, Math.PI, `окно двор п${s+1} э${f+2} 14.6`, 1.4); }
+  [[7.3,2.6],[11.4,2.4],[14.6,1.6]].forEach(([dx,w])=>{ GHOLES.back.push([-(x0+dx)-w/2-.08, -(x0+dx)+w/2+.08, .72, 3.48]); part(`окно 1э двор п${s+1} ${dx}`, win(house, x0+dx, .8, BACK, Math.PI, w, 2.6, {sill:false})); });
+  GHOLES.back.push([-(x0+3.2)-1.7, -(x0+3.2)+1.7, .02, 3.62]);                                            /* портал подъезда */
+  CUT.back.push([-(x0+3.2)-1.85, -(x0+3.2)+1.85], [-(x0+11.4)-1.85, -(x0+11.4)+1.85]);
+}
+/* ===== фасад к парковке (FRONT): магазины на первом этаже; выше [окно | остеклённая колонна | окна] ===== */
+const SHOPS = [['Агентство «Новострой»',0x6a4fa0],['Мороженое «33 пингвина»',0x2f7fd0],['Продукты',0xb8323a],['Пункт выдачи заказов',0xe0773a],['Аптека «Здоровье»',0x2f9a5a]];
+for (let s=0; s<SEC; s++){ const x0 = secX(s);
+  glazedCol(house, x0+3.8, FRONT, 0, `остекление улица п${s+1}`);
+  for (let f=0; f<FL; f++) [.9,7,9,11,13,15].forEach(dx=>accentWin(x0+dx, f, FRONT, 0, `окно п${s+1} э${f+2} ${dx}`, 1.4));
+  shop(house, x0+8, FRONT, 0, s+1, SHOPS[s][0], SHOPS[s][1]); GHOLES.front.push([x0+.7, x0+15.3, .02, 3.56]); CUT.front.push([x0+3.8-1.85, x0+3.8+1.85]);
+}
+/* торцы: окна с крупными оранжевыми панелями */
+for (let f=0; f<FL; f++) [-4,0,4].forEach(z=>[-1,1].forEach(k=>{ const n = `окно торец ${k} э${f+2} ${z}`, y = yF(f), pat = (f+z/4+k)%3===0 ? C.orange : null;
+  OPEN[k>0?'right':'left'].push({u: k>0 ? -z : z, y: y+.85, w: 1.4, h: 1.55, acc: f === FL-1 ? null : pat, ay: y+.45, aw: 2});
+  part(n, win(house,k*LEN/2,y+.85,z,k*Math.PI/2,1.4,1.55)); }));
+{ const g = part('номер дома', grp(LEN/2+SK, 3, -2, Math.PI/2, house)); box(1.4,.6,.05,0x2f5d9e,0,0,.025,g); const t = new T.Mesh(new T.PlaneGeometry(1.3,.5), new T.MeshBasicMaterial({map:textTex('Б. Московская, 136','#2f5d9e','#fff',512,128,52)})); t.position.set(0,.3,.06); g.add(t); }
+
+
+/* ===== облицовка 15 см с проёмами: окна внутри, видны откосы ===== */
+const SIDES = {front:{ry:0, at:m=>m.position.z = FRONT, L:LEN, ext:SK}, back:{ry:Math.PI, at:m=>m.position.z = BACK, L:LEN, ext:SK},
+  right:{ry:Math.PI/2, at:m=>m.position.x = LEN/2, L:DEP, ext:0}, left:{ry:-Math.PI/2, at:m=>m.position.x = -LEN/2, L:DEP, ext:0}};
+const skinMat = {panel:[texMat('panel',1/3,1/2.9), mat(0xcfc3b0)], dark:[texMat('dark',1/3,1/1.2), mat(0x45474c)]};
+const flatMat = c => [mat(c), mat(c)];
+const rectPath = (P, u0, u1, y0, y1) => { P.moveTo(u0,y0); P.lineTo(u1,y0); P.lineTo(u1,y1); P.lineTo(u0,y1); P.lineTo(u0,y0); return P; };
+function skinPiece(side, u0, u1, y0, y1, mats, holes){ const sd = SIDES[side], sh = rectPath(new T.Shape(), u0, u1, y0, y1);
+  holes.forEach(([a,b,c,d])=>{ if (a > u0+.02 && b < u1-.02 && c > y0+.01 && d < y1-.01) sh.holes.push(rectPath(new T.Path(), a, b, c, d)); });
+  const m = new T.Mesh(new T.ExtrudeGeometry(sh, {depth:SK, bevelEnabled:false}), mats); m.rotation.y = sd.ry; sd.at(m); m.castShadow = m.receiveShadow = true; house.add(m); return m; }
+function skinLayer(side, y0, y1, mats, holes, cuts=[]){ const sd = SIDES[side]; let a = -sd.L/2-sd.ext;
+  [...cuts].sort((p,q)=>p[0]-q[0]).concat([[sd.L/2+sd.ext, sd.L/2+sd.ext]]).forEach(([c0,c1])=>{ if (c0 > a+.05) skinPiece(side, a, c0, y0, y1, mats, holes.filter(h=>h[0]>=a && h[1]<=c0)); a = Math.max(a,c1); }); }
+for (const side of ['front','back','left','right']){
+  const ops = OPEN[side], f = .08, cuts = CUT[side] || [];
+  const holes = ops.map(o=> o.acc ? [o.u-(o.aw||o.w+.4)/2, o.u+(o.aw||o.w+.4)/2, o.ay, o.ay+2.3] : [o.u-o.w/2-f, o.u+o.w/2+f, o.y-f, o.y+o.h+f]);
+  skinLayer(side, 0, GH-.45, skinMat.dark, GHOLES[side] || []);
+  skinLayer(side, GH-.45, GH, flatMat(C.orange), []);
+  skinLayer(side, GH, HT-.4, skinMat.panel, holes, cuts);
+  skinLayer(side, HT-.4, HT, flatMat(C.orange), [], cuts);
+  /* цветные акценты вокруг окон — та же облицовка, другого цвета, с проёмом под окно */
+  ops.filter(o=>o.acc).forEach(o=>{ const aw = o.aw||o.w+.4; skinPiece(side, o.u-aw/2, o.u+aw/2, o.ay, o.ay+2.3, flatMat(o.acc), [[o.u-o.w/2-f, o.u+o.w/2+f, o.y-f, o.y+o.h+f]]); });
+}
+
+/* ===== земля ===== */
+box(320,.1,240,C.grass,0,-.1,0,S);
+box(LEN+1.6,.04,DEP+1.6,C.pave2,0,0,0,S);
+
+/* ===== сторона магазинов (FRONT): тротуар у витрин → проезд → парковка рядами с газонными островками → выезды к улице у торцов ===== */
+const SH1 = FRONT+3.5, DV1 = SH1+6, ROW1 = DV1+5.2, AIS1 = ROW1+6, ROW2 = AIS1+5.2;
+const EX0 = LEN/2+6, EX1 = LEN/2+12;
+slab(-LEN/2-3, LEN/2+3, FRONT+.25, SH1, 'тротуар у витрин');
+box(2*EX1,.03,DV1-SH1,C.asph,0,0,(SH1+DV1)/2,S); solid('проезд у магазинов',-EX1,EX1,0,.03,SH1,DV1);
+box(2*EX1,.03,ROW2-DV1,C.asph2,0,0,(DV1+ROW2)/2,S);
+box(2*EX1,.03,AIS1-ROW1,C.asph,0,0,(ROW1+AIS1)/2,S); solid('проезд парковки',-EX1,EX1,0,.03,ROW1,AIS1);
+/* ряды мест 2,6 м; через каждые 7 мест — газонный островок с деревом */
+let carN = 0, invDone = false, islN = 0;
+[[DV1,ROW1,1],[AIS1,ROW2,-1]].forEach(([z0,z1,dir],r)=>{ let x = -EX1+1;
+  while (x < EX1-3){ const block = 7;
+    for (let i=0; i<block && x+2.6 <= EX1-1; i++, x+=2.6){ box(.1,.01,z1-z0-.4,C.line,x,.035,(z0+z1)/2,S);
+      const inv = !invDone && r===0 && x > 2; if (inv){ invDone = true; box(2.5,.012,z1-z0-.4,0x2f62b8,x+1.3,.033,(z0+z1)/2,S); decal('♿',x+1.3,(z0+z1)/2,1.6,.8,0,'#ffffff'); sign(x+1.3,z0+.35,0,'inv','знак инвалид'); continue; }
+      if (rnd() < .6) car(x+1.3, (z0+z1)/2, dir>0?-Math.PI/2:Math.PI/2, 'машина '+(carN++)); }
+    box(.1,.01,z1-z0-.4,C.line,x,.035,(z0+z1)/2,S);
+    if (x < EX1-5){ slab(x+.2, x+2.4, z0+.3, z1-.3, null, C.grass, .12); curbZ(x+.2,z0+.3,z1-.3); curbZ(x+2.4,z0+.3,z1-.3); curbX(z0+.3,x+.2,x+2.4); curbX(z1-.3,x+.2,x+2.4);
+      if (r === 0 && (islN++ % 2)) lamp(x+1.3, (z0+z1)/2, Math.PI/2, `фонарь островок ${Math.round(x)}`); else tree(x+1.3, (z0+z1)/2, .8, `островок ${r}-${Math.round(x)}`, 'young'); x += 2.6; } } });
+sign(-EX1-.8, DV1+1, Math.PI/2, 'P', 'знак парковка');
+curbX(SH1, -LEN/2-3, LEN/2+3, [...[0,1,2,3,4].map(s=>[secX(s)+6.6, secX(s)+9.4])]);                 /* опущен у входа в каждый магазин */
+curbX(ROW2, -EX1, EX1); curbZ(-EX1, SH1, ROW2); curbZ(EX1, SH1, ROW2, [[SH1,DV1]]);
+/* курьер: у «Пункта выдачи» — забор заказов, стоянка курьера у бордюра */
+{ const x = secX(3)+8; ring(x+2.2, FRONT+2, 0xe0773a, '🛍️'); for (let i=0;i<6;i++) box(.6,.012,.1,C.yellow,x-2.75+i*1.1,.05,SH1+2.2,S); [-1,1].forEach(k=>box(.1,.012,2.1,C.yellow,x+k*3.1,.05,SH1+1.15,S)); decal('КУРЬЕР',x,SH1+1.1,3.2,.8,0); }
+/* контейнерная площадка у края парковки */
+{ const g = part('контейнерная площадка', grp(EX1+3.6, 0, AIS1-2)); box(5.2,.06,3,C.pave2,0,0,0,g);
+  [-1.8,-.6,.6,1.8].forEach((dx,i)=>rbox(1,1.15,.9,.05,[0x4a7d4a,0x4a7d4a,0x3f5f9e,0xd4a020][i],dx,.06,-.3,g));
+  box(5.2,1.6,.08,C.graph2,0,0,-1.45,g); [-2.56,2.56].forEach(x=>box(.08,1.6,2.9,C.graph2,x,0,0,g)); rbox(5.5,.08,3.2,.03,C.graph,0,1.65,-.05,g); }
+
+/* ===== сторона подъездов (BACK) к Большой Московской: тротуар у подъездов → газон → дорожка → площадки → зелёная полоса → тротуар → улица ===== */
+const EN1 = BACK-3.2, YP0 = BACK-9, YP1 = YP0-2;                                                     /* тротуар у подъездов, дорожка вдоль дома */
+const AS0 = BACK-38, AS1 = AS0-2.6, RD0 = AS1-.2, RD1 = RD0-16;                                         /* тротуар и улица */
+slab(-LEN/2-3, LEN/2+3, EN1, BACK-.25, 'тротуар у подъездов', C.pave);
+slab(-LEN/2+2, LEN/2-2, YP1, YP0, 'дорожка вдоль дома', C.path);
+[-1,1].forEach(k=>slab(Math.min(k*(LEN/2+1),k*(LEN/2+3)), Math.max(k*(LEN/2+1),k*(LEN/2+3)), EN1, FRONT, 'дорожка у торца '+k, C.path));
+/* связи: от каждого подъезда к дорожке; от дорожки — к улице */
+for (let s=0; s<SEC; s++){ const c = secX(s)+3.2; slab(c-1, c+1, YP0, EN1, 'к подъезду '+(s+1), C.path); }
+const PG = {x:-14, z:BACK-20, w:18, d:10}, WO = {x:14, z:BACK-20, w:14, d:9};
+slab(PG.x-1, PG.x+1, PG.z+PG.d/2, YP1, 'к детской', C.path); slab(WO.x-1, WO.x+1, WO.z+WO.d/2, YP1, 'к воркауту', C.path);
+[-30,0,30].forEach((x,i)=>slab(x-1.2, x+1.2, AS0, YP1, 'к улице '+i, C.path));
+curbX(EN1, -LEN/2-3, LEN/2+3, [0,1,2,3,4].map(s=>[secX(s)+2.2, secX(s)+4.2]).concat([[-LEN/2-3,-LEN/2-1],[LEN/2+1,LEN/2+3]]));
+curbX(YP0, -LEN/2+2, LEN/2-2, [0,1,2,3,4].map(s=>[secX(s)+2.2, secX(s)+4.2]));
+curbX(YP1, -LEN/2+2, LEN/2-2, [[PG.x-1,PG.x+1],[WO.x-1,WO.x+1],[-31.2,-28.8],[-1.2,1.2],[28.8,31.2]]);
+/* детская: чёрное покрытие, деревянный комплекс с крышами, качели, качалки */
+slab(PG.x-PG.w/2, PG.x+PG.w/2, PG.z-PG.d/2, PG.z+PG.d/2, null, C.rubber, .06);
+curbX(PG.z+PG.d/2, PG.x-PG.w/2, PG.x+PG.w/2, [[PG.x-1,PG.x+1]]); curbX(PG.z-PG.d/2, PG.x-PG.w/2, PG.x+PG.w/2); curbZ(PG.x-PG.w/2, PG.z-PG.d/2, PG.z+PG.d/2); curbZ(PG.x+PG.w/2, PG.z-PG.d/2, PG.z+PG.d/2);
+{ const g = part('деревянный комплекс', grp(PG.x-4.2,0,PG.z-1.2));
+  [[-1.6,0],[1.6,0]].forEach(([tx])=>{ [[-.6,-.6],[.6,-.6],[-.6,.6],[.6,.6]].forEach(([a,b])=>box(.14,2.8,.14,C.wood,tx+a,0,b,g)); box(1.4,.1,1.4,0xa8813e,tx,1.3,0,g);
+    const r = add(new T.Mesh(new T.ConeGeometry(1.15,1,4),matF(0x8a5a3c)),g,tx,3.3,0); r.rotation.y = Math.PI/4; [-.6,.6].forEach(b=>box(1.3,.5,.06,C.wood,tx,1.4,b,g)); });
+  box(1.8,.08,.8,C.wood,0,1.3,0,g); [-1,1].forEach(k=>box(1.8,.06,.06,C.wood,0,1.95,k*.38,g));                                 /* мостик */
+  const sl = rbox(.8,.08,2.4,.03,0xf2c14e,0,0,0,g); sl.rotation.x = .55; sl.position.set(1.6,.72,1.6);
+  for (let i=0;i<4;i++) box(.9,.06,.12,C.wood,-1.6,.3+i*.3,-.75-(3-i)*.08,g); }
+{ const g = part('качели', grp(PG.x+3.5,0,PG.z-1.8));
+  [-1.3,1.3].forEach(dx=>[-1,1].forEach(k=>{ const l = box(.12,2.5,.12,C.wood,0,0,0,g); l.rotation.x = -k*.3; l.position.set(dx,1.2,k*.36); }));
+  box(2.9,.14,.14,C.wood,0,2.33,0,g); [-.25,.25].forEach(dx=>box(.02,1.75,.02,C.metal,dx,.55,0,g)); rbox(.65,.07,.36,.02,0xd94b3d,0,.5,0,g); }
+[[PG.x+6.5,PG.z+2.2,0x4fb3a0],[PG.x+.8,PG.z+2.6,0xf2c14e]].forEach(([x,z,c],i)=>{ const g = part('качалка '+i, grp(x,0,z)); cyl(.12,.45,0x9aa0a6,0,0,0,g,8); rbox(.9,.35,.35,.1,c,0,.45,0,g); rbox(.3,.4,.3,.1,c,.35,.7,0,g); });
+[-1,1].forEach((k,i)=>bench(PG.x+k*6.2, PG.z+PG.d/2+1.1, Math.PI, [PG.x+k*6.2, PG.z], 'лавка детская '+i));
+[-1,1].forEach((k,i)=>urn(PG.x+k*4.8, PG.z+PG.d/2+1.1, 'урна детская '+i));
+/* воркаут: оранжевые турники на чёрном покрытии */
+slab(WO.x-WO.w/2, WO.x+WO.w/2, WO.z-WO.d/2, WO.z+WO.d/2, null, C.rubber, .06);
+curbX(WO.z+WO.d/2, WO.x-WO.w/2, WO.x+WO.w/2, [[WO.x-1,WO.x+1]]); curbX(WO.z-WO.d/2, WO.x-WO.w/2, WO.x+WO.w/2); curbZ(WO.x-WO.w/2, WO.z-WO.d/2, WO.z+WO.d/2); curbZ(WO.x+WO.w/2, WO.z-WO.d/2, WO.z+WO.d/2);
+{ const g = part('воркаут комплекс', grp(WO.x-1,0,WO.z-1.5));
+  [-3,-1.4,.2,1.8,3.4].forEach((x,i)=>{ box(.14,i%2?2.6:3,.14,C.orange,x,0,0,g); }); [[-3,-1.4,2.4],[-1.4,.2,2.8],[.2,1.8,2.2],[1.8,3.4,2.6]].forEach(([a,b,h])=>{ const r = cyl(.035,b-a,C.metal,0,0,0,g,8); r.rotation.z = Math.PI/2; r.position.set((a+b)/2,h,0); });
+  [-1,1].forEach(k=>{ box(.12,1.2,.12,C.orange,4.6,0,k*.5,g); box(.12,1.2,.12,C.orange,6.2,0,k*.5,g); const r = cyl(.035,1.6,C.metal,0,0,0,g,8); r.rotation.z = Math.PI/2; r.position.set(5.4,1.2,k*.5); }); }   /* брусья */
+{ const g = part('шведская стенка', grp(WO.x-3,0,WO.z+2.2)); [-1,1].forEach(k=>box(.12,2.6,.12,C.orange,k*.8,0,0,g)); for (let i=1;i<9;i++){ const r = cyl(.03,1.6,C.metal,0,0,0,g,6); r.rotation.z = Math.PI/2; r.position.set(0,i*.3,0); } }
+bench(WO.x+4.5, WO.z+WO.d/2+1.1, Math.PI, [WO.x+4.5, WO.z], 'лавка воркаут');
+/* велопарковки, урны и точки выдачи у подъездов */
+for (let s=0; s<SEC; s++){ const c = secX(s)+3.2;
+  ring(c-2.4, BACK-2.1, C.yellow, '📦'); [[0,.6],[0,-.6]].forEach(([a,b])=>box(1.3,.012,.07,C.yellow,c-2.4+a,.07,BACK-2.1+b,S)); [[.6,0],[-.6,0]].forEach(([a,b])=>box(.07,.012,1.3,C.yellow,c-2.4+a,.07,BACK-2.1+b,S));
+  urn(c+2.9, BACK-.7, 'урна п'+(s+1));
+  { const g = part('велопарковка п'+(s+1), grp(c+4.7,0,BACK-2.3)); for (let i=0;i<4;i++){ const a = add(new T.Mesh(new T.TorusGeometry(.4,.03,6,12,Math.PI),mat(C.metal)),g,-.9+i*.6,0,0); a.rotation.y = Math.PI/2; } box(2.3,.04,.06,C.metal,0,.05,0,g); } }
+/* зелёная полоса, тротуар и Большая Московская: две проезжие части с разделителем; остановка */
+slab(-120,120,AS1,AS0,'тротуар вдоль улицы');
+box(240,.03,7,C.asph,0,0,RD0-3.5,S); box(240,.2,2,0x7fa860,0,0,RD0-8,S); box(240,.03,7,C.asph,0,0,RD0-12.5,S);
+[RD0-3.5, RD0-12.5].forEach(z=>{ for (let x=-118; x<118; x+=6) box(3,.01,.14,C.line,x,.035,z,S); });
+[RD0-.3, RD0-6.7, RD0-9.3, RD0-15.7].forEach(z=>box(240,.01,.12,C.line,0,.035,z,S));
+curbX(AS1, -120, 120, [[-EX1,-EX0],[EX0,EX1]]); curbX(RD0-7, -120, 120); curbX(RD0-9, -120, 120); curbX(AS0, -120, 120, [[-31.2,-28.8],[-1.2,1.2],[28.8,31.2]]);
+{ const g = part('остановка', grp(-12, 0, AS1+1.3)); box(5,.08,1.6,C.graph,0,2.6,0,g); [-2.4,2.4].forEach(x=>box(.1,2.6,.1,C.graph,x,0,-.6,g)); box(4.8,2.2,.04,new T.MeshLambertMaterial({color:0xcfe3ee, transparent:true, opacity:.5}),0,.3,-.7,g); rbox(3,.08,.4,.02,0x9a6a3e,0,.45,-.4,g); }
+[-40,-20,20,40].forEach((x,i)=>lamp(x, AS0+.8, Math.PI/2, 'фонарь улица '+i));
+/* въезды с улицы к парковке у торцов — через тротуар с «зеброй» (правило docs/PDD_game.md) */
+[-1,1].forEach(k=>{ const x0 = Math.min(k*EX0,k*EX1), x1 = Math.max(k*EX0,k*EX1);
+  box(x1-x0,.03,SH1-RD0,C.asph,(x0+x1)/2,0,(SH1+RD0)/2,S); solid('въезд '+k, x0, x1, 0, .03, RD0, SH1);
+  zebraZ(x0, x1, AS1, AS0); curbZ(x0, RD0, SH1, [[AS1,AS0]]); curbZ(x1, RD0, ROW2, [[AS1,AS0],[SH1,DV1]]);
+  sign(k*(EX0-.6), AS0+.6, 0, 'zebra', 'знак переход въезд '+k+' внутр'); sign(k*(EX1+.6), AS0+.6, 0, 'zebra', 'знак переход въезд '+k+' внеш'); });
+/* деревья: взрослые вдоль улицы, молодые во дворе */
+[-55,-38,38,55].forEach((x,i)=>tree(x, AS0+4, 1.1, 'дерево улица '+i, 'round'));
+[[-34,BACK-15],[-26,BACK-26],[-3,BACK-27],[3,BACK-15],[26,BACK-28],[33,BACK-15],[-40,BACK-30],[44,BACK-26]].forEach(([x,z],i)=>tree(x, z, 1, 'дерево двор '+i));
+[[-10,-22],[10,-22]].forEach(([x,z],i)=>lamp(x, BACK+z+9, 0, 'фонарь двор '+i));
+
+/* ===== проверка ===== */
+/* проверка в два шага: общий ящик группы → если пересёкся, сравниваем отдельные детали (козырёк над тротуаром не «стоит» на нём) */
+const FURN = /^(урна|велопарковка|остановка|знак|фонарь)/;                  /* уличная мебель может стоять на тротуаре, но не друг в друге */
+function check(){ S.updateMatrixWorld(true); const bad = [], E = .015;
+  const meshes = o => { const a = []; o.traverse(m=>{ if (m.isMesh || m.isSprite){ const b = new T.Box3().setFromObject(m).expandByScalar(-E); if (!b.isEmpty()) a.push(b); } }); return a; };
+  const bx = PARTS.map(p=>({name:p.name, b:new T.Box3().setFromObject(p.obj).expandByScalar(-E), o:p.obj, m:null}));
+  const ms = x => x.m || (x.m = meshes(x.o));
+  const hit = (a,b) => { for (const p of ms(a)) for (const q of ms(b)) if (p.intersectsBox(q)) return true; return false; };
+  const hitS = (a,sb) => { for (const p of ms(a)) if (p.intersectsBox(sb)) return true; return false; };
+  const related = (a,b)=>{ for (let x=a.o; x; x=x.parent) if (x===b.o) return true; for (let x=b.o; x; x=x.parent) if (x===a.o) return true; return false; };
+  const base = n => n.replace(/ (ствол|крона|акцент)$/,'').replace(/ #\d+$/,'');
+  for (let i=0; i<bx.length; i++){ for (let j=i+1; j<bx.length; j++) if (!related(bx[i],bx[j]) && base(bx[i].name) !== base(bx[j].name) && bx[i].b.intersectsBox(bx[j].b) && hit(bx[i],bx[j])) bad.push(bx[i].name+' × '+bx[j].name);
+    for (const s of SOLID){ if (FURN.test(bx[i].name) && /тротуар/.test(s.name)) continue; if (bx[i].b.intersectsBox(s.b) && hitS(bx[i],s.b)) bad.push(bx[i].name+' на/в: '+s.name); } }
+  for (const f of FACING){ const p = new T.Vector3(); f.g.getWorldPosition(p); const fw = new T.Vector3(0,0,1).applyQuaternion(f.g.getWorldQuaternion(new T.Quaternion()));
+    if (fw.x*(f.face[0]-p.x) + fw.z*(f.face[1]-p.z) <= 0) bad.push(f.name+' смотрит не туда'); }
+  for (const [n,a,b] of INNER){ const A = new T.Box3().setFromObject(a).expandByScalar(-E), B = new T.Box3().setFromObject(b).expandByScalar(-E); if (!A.isEmpty() && A.intersectsBox(B)) bad.push(n+' сквозь ограждение'); }
+  return {parts: PARTS.length, bad}; }
+const res = check(); window.__check = check; window.__P = {PARTS, SOLID, S, T};
+document.getElementById('chk').innerHTML = `Проверено деталей: ${res.parts} · ошибок: ` + (res.bad.length ? `<b class="bad">${res.bad.length}</b><br>` + res.bad.slice(0,10).join('<br>') : '<b class="ok">0</b>');
+console.log('check', res);
+
+let yaw = 2.55, pitch = .5, dist = 160, drag = null; const LOOK = new T.Vector3(0,8,-8);
+function placeCam(){ cam.position.set(Math.sin(yaw)*Math.cos(pitch)*dist, Math.sin(pitch)*dist, Math.cos(yaw)*Math.cos(pitch)*dist).add(LOOK); cam.lookAt(LOOK); }
+addEventListener('pointerdown',e=>drag={x:e.clientX,y:e.clientY}); addEventListener('pointerup',()=>drag=null);
+addEventListener('pointermove',e=>{ if(!drag) return; yaw -= (e.clientX-drag.x)*.006; pitch = Math.min(1.4,Math.max(.05,pitch+(e.clientY-drag.y)*.004)); drag={x:e.clientX,y:e.clientY}; });
+addEventListener('wheel',e=>{ dist = Math.min(320,Math.max(10,dist*(1+e.deltaY*.001))); });
+addEventListener('resize',()=>{ R.setSize(innerWidth,innerHeight); cam.aspect = innerWidth/innerHeight; cam.updateProjectionMatrix(); });
+const t0 = performance.now();
+(function loop(){ const t = (performance.now()-t0)/1000; MARKERS.forEach((m,i)=>m.position.y = 1.6+Math.sin(t*2+i)*.12); placeCam(); R.render(S,cam); requestAnimationFrame(loop); })();
+window.__cam = (y,p,d,x,yy,z)=>{ yaw=y; pitch=p; dist=d; if (x!==undefined) LOOK.set(x,yy,z); };
+</script></body></html>

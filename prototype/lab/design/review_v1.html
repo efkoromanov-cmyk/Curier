@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Дизайн-ревью v1</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* токены игры (prototype/index.html :root) */
+  --ink:#1B1530; --paper:#FFFFFF; --paper-2:#F3EFFF; --muted:#6D6688;
+  --accent:#FF5A1F; --gold:#FFC21A; --mint:#14C4A6; --bad:#FF3B57; --good:#2BC46A;
+  --line:2.5px solid var(--ink); --pop:0 4px 0 var(--ink);
+  --f:'Rubik',system-ui,'Segoe UI',sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:#F6F3EC;color:var(--ink);font-family:var(--f);font-weight:500}
+.wrap{max-width:1240px;margin:0 auto;padding:20px 16px 60px}
+h1{font-weight:900;font-size:26px;margin:4px 0 2px}
+.sub{color:var(--muted);margin:0 0 18px}
+section{background:#fff;border:var(--line);border-radius:18px;box-shadow:var(--pop);padding:16px;margin:0 0 22px}
+h2{font-weight:900;font-size:20px;margin:0 0 12px;display:flex;gap:10px;align-items:center}
+h2 b{background:var(--ink);color:#fff;border-radius:8px;padding:2px 9px;font-size:15px}
+.row{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+.card{flex:1 1 300px;min-width:0}
+.card h3{font-size:15px;font-weight:900;margin:0 0 8px;display:flex;gap:8px;align-items:center}
+.tag{font-size:12px;font-weight:900;border-radius:7px;padding:2px 7px;border:2px solid var(--ink)}
+.tag.now{background:#E9E6F2}
+.tag.a{background:var(--gold)}
+.tag.b{background:#BFEFE6}
+.card ul{margin:8px 0 0;padding-left:18px;font-size:14px;line-height:1.45}
+.shot{width:100%;border:2px solid var(--ink);border-radius:12px;display:block}
+.shot.crop{aspect-ratio:420/370;object-fit:cover;object-position:center 52%}
+.scene{width:100%;height:auto;border:2px solid var(--ink);border-radius:12px;display:block;background:#fff}
+.sw{display:flex;gap:14px 10px;flex-wrap:wrap;margin-top:8px}
+.sw i{width:34px;height:34px;border-radius:8px;border:2px solid var(--ink);display:block;position:relative}
+.sw i::after{content:attr(title);position:absolute;top:36px;left:-4px;font-size:9px;font-style:normal;white-space:nowrap;color:var(--muted)}
+.sw{padding-bottom:14px}
+
+/* ---- телефоны HUD ---- */
+.phones{display:flex;gap:16px;flex-wrap:wrap}
+.ph{flex:0 0 auto;width:300px}
+.ph h3{font-size:15px;font-weight:900;margin:0 0 8px;display:flex;gap:8px;align-items:center}
+.scr{position:relative;width:300px;height:650px;border:3px solid var(--ink);border-radius:30px;overflow:hidden;background:#C3E5A8}
+.scr img.full{width:100%;height:100%;object-fit:cover;display:block}
+.scr .bg{position:absolute;inset:0}
+.scr .bg svg{width:100%;height:100%;display:block}
+.pill{display:inline-flex;align-items:center;gap:5px;background:var(--paper);border:var(--line);border-radius:99px;box-shadow:0 3px 0 var(--ink);padding:4px 10px;font-weight:900;font-size:14px;white-space:nowrap}
+.pill.sm{font-size:12px;padding:3px 8px;border-width:2px;box-shadow:0 2px 0 var(--ink)}
+.dbtn{width:46px;height:46px;border-radius:14px;border:var(--line);box-shadow:0 3px 0 var(--ink);background:#fff;display:grid;place-items:center;font-size:21px;position:relative}
+.dbtn .bd{position:absolute;top:-7px;right:-7px;width:19px;height:19px;border-radius:50%;background:var(--bad);color:#fff;font-size:12px;font-weight:900;display:grid;place-items:center;border:2px solid var(--ink)}
+.top{position:absolute;left:10px;right:10px;top:10px;display:flex;gap:6px;align-items:center}
+.top .sp{flex:1}
+.main{position:absolute;left:10px;right:66px;top:66px;background:#fff;border:var(--line);border-radius:16px;box-shadow:var(--pop);padding:8px 10px}
+.main .warn{font-size:12px;font-weight:900;color:var(--bad);display:flex;gap:5px;align-items:center}
+.main .go{font-size:19px;font-weight:900;margin:2px 0 4px;display:flex;align-items:center;gap:6px}
+.main .go .arr{margin-left:auto;background:var(--accent);color:#fff;border:2px solid var(--ink);border-radius:10px;padding:1px 8px;font-size:16px}
+.bar{height:7px;background:#EEE9F8;border-radius:9px;overflow:hidden;border:1.5px solid var(--ink)}
+.bar i{display:block;height:100%;width:22%;background:var(--gold)}
+.main .q{font-size:11px;color:var(--muted);font-weight:700;margin-top:3px}
+.mini{position:absolute;right:10px;top:66px;width:50px;height:50px}
+.mm{position:absolute;right:10px;width:104px;height:104px;border:var(--line);border-radius:16px;box-shadow:0 3px 0 var(--ink);background:#EDEBE4 linear-gradient(90deg,transparent 46%,#fff 46%,#fff 54%,transparent 54%),#EDEBE4;overflow:hidden}
+.mm::before{content:"";position:absolute;inset:0;background:linear-gradient(0deg,transparent 40%,#fff 40%,#fff 47%,transparent 47%),linear-gradient(90deg,transparent 20%,#F3D77A 20%,#F3D77A 27%,transparent 27%)}
+.mm::after{content:"➤";position:absolute;left:46px;top:44px;font-size:15px;transform:rotate(-40deg)}
+.mm em{position:absolute;left:0;right:0;bottom:0;background:var(--ink);color:#fff;font-style:normal;font-size:10px;font-weight:900;text-align:center;padding:2px 0}
+.mm.round{border-radius:50%}
+.mm.round em{bottom:auto;top:auto;bottom:10px;left:14px;right:14px;border-radius:6px}
+.chips{position:absolute;left:10px;display:flex;gap:5px}
+.joy{position:absolute;left:18px;bottom:24px;width:110px;height:110px;border-radius:50%;border:2px solid rgba(255,255,255,.9);background:rgba(255,255,255,.18)}
+.joy::after{content:"";position:absolute;left:30px;top:30px;width:50px;height:50px;border-radius:50%;border:2px solid #fff;background:rgba(255,255,255,.35)}
+.rush{position:absolute;right:16px;bottom:22px;width:84px;height:84px;border-radius:50%;border:3px solid var(--ink);box-shadow:0 5px 0 var(--ink);background:var(--accent);display:grid;place-items:center;color:#fff;font-weight:900;font-size:12px;text-align:center;line-height:1.1}
+.rush.ring{outline:7px solid transparent;background:radial-gradient(circle,var(--accent) 58%,transparent 59%),conic-gradient(var(--mint) 0 100%)}
+.rush.two{background:radial-gradient(circle,var(--accent) 52%,var(--ink) 53% 56%,transparent 57%),conic-gradient(var(--mint) 0 70%,rgba(255,255,255,.6) 0)}
+.rush .hp{position:absolute;inset:-12px;border-radius:50%;background:conic-gradient(var(--bad) 0 95%,rgba(255,255,255,.5) 0);-webkit-mask:radial-gradient(circle,transparent 54px,#000 55px);mask:radial-gradient(circle,transparent 54px,#000 55px)}
+.street{position:absolute;left:50%;transform:translateX(-50%);bottom:150px;background:rgba(27,21,48,.78);color:#fff;font-weight:800;font-size:12px;border-radius:9px;padding:3px 9px;white-space:nowrap}
+.btmcard{position:absolute;left:136px;right:108px;bottom:40px;background:#fff;border:var(--line);border-radius:14px;box-shadow:0 3px 0 var(--ink);padding:6px 8px;font-weight:900;font-size:13px;text-align:center}
+.btmcard small{display:block;color:var(--bad);font-size:10.5px}
+.note{font-size:13px;line-height:1.45;margin-top:8px}
+.note b{font-weight:900}
+.legend{font-size:13px;color:var(--muted);margin:2px 0 12px}
+@media (max-width:700px){ .ph,.scr{width:100%} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Курьер · дизайн-ревью v1</h1>
+  <p class="sub">28.11.2026 · слева «как сейчас» (скриншоты из игры), справа — варианты. Это мокапы, в игре ничего не менялось.</p>
+
+  <!-- ===================== 1. ГОРОД ===================== -->
+  <section>
+    <h2><b>1</b> Цвет, дома, дороги, курьер — один кадр</h2>
+    <p class="legend">Один и тот же кусок двора нарисован двумя палитрами: левая — цвета из кода игры сейчас, правая — предложение «тёплый Новгород» по эталону house2.</p>
+    <div class="row">
+      <div class="card">
+        <h3><span class="tag now">Сейчас</span> в игре</h3>
+        <img class="shot crop" src="img/now_house.jpg" alt="Игра сейчас: двор у Лёни Голикова">
+        <ul>
+          <li>Белые крыши — самое большое пятно на экране.</li>
+          <li>Холодная пастель (сирень, голубой) рядом с тёплым детальным домом — два разных мира.</li>
+          <li>Тротуар почти сливается с дорогой.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3><span class="tag now">Сейчас</span> палитра кода</h3>
+        <svg class="scene" id="sNow" viewBox="-215 -150 420 370"></svg>
+        <div class="sw" id="swNow"></div>
+      </div>
+      <div class="card">
+        <h3><span class="tag a">Вариант А</span> «Тёплый Новгород»</h3>
+        <svg class="scene" id="sNew" viewBox="-215 -150 420 370"></svg>
+        <div class="sw" id="swNew"></div>
+      </div>
+    </div>
+    <div class="note"><b>Что в варианте А:</b> 1) стены тёплые (бежевый, песок, персик, светло-серый) + оранжевые лестничные вставки; 2) крыши серые с парапетом и вентблоками — темнее стен, а не белее; 3) три уровня земли: тёмный асфальт → бежевый тротуар с белым бордюром → трава двух тонов; 4) курьер крупнее (×1,3), с жёлтой термосумкой и тенью-пятном.</div>
+  </section>
+
+  <!-- ===================== 2. HUD ===================== -->
+  <section>
+    <h2><b>2</b> Интерфейс: что видно за 1 секунду</h2>
+    <p class="legend">Сейчас 5 одинаковых плашек слева + подсказка — глаз не знает, куда смотреть. Варианты: одна главная карточка «что делать сейчас».</p>
+    <div class="phones">
+      <div class="ph">
+        <h3><span class="tag now">Сейчас</span></h3>
+        <div class="scr"><img class="full" src="img/now_hud.jpg" alt="HUD сейчас"></div>
+        <div class="note">8 элементов сверху одного веса. «Опаздываешь» видно только в телефоне.</div>
+      </div>
+
+      <div class="ph">
+        <h3><span class="tag a">Вариант А</span> главная карточка сверху</h3>
+        <div class="scr">
+          <div class="bg"><svg id="bgA" viewBox="-150 -60 300 650" preserveAspectRatio="xMidYMid slice"></svg></div>
+          <div class="top">
+            <span class="pill">🕘 09:23 <span style="background:#2D7FF9;color:#fff;border-radius:5px;padding:0 3px;font-size:11px">⏩</span></span>
+            <span class="pill">🪙 3 050</span>
+            <span class="sp"></span>
+            <span class="dbtn">📱<span class="bd">!</span></span>
+          </div>
+          <div class="main">
+            <div class="warn">⏰ Смена с 09:00 · опаздываешь 23 мин</div>
+            <div class="go">🏪 На ЦФЗ · 250 м <span class="arr">➜</span></div>
+            <div class="bar"><i></i></div>
+            <div class="q">Шаг 2/9 · Начни смену</div>
+          </div>
+          <div class="mm" style="top:66px;width:50px;height:50px;border-radius:14px"></div>
+          <div class="chips" style="top:178px">
+            <span class="pill sm">★ 2,10</span><span class="pill sm">🚲 0/2</span>
+          </div>
+          <div class="street">ул. Рахманинова</div>
+          <div class="joy"></div>
+          <div class="rush two"><span class="hp"></span>РЫВОК</div>
+        </div>
+        <div class="note"><b>Главное сверху:</b> время, деньги, одна карточка «куда и зачем». Силы ❤ — красное кольцо вокруг «Рывка». Улица — подпись внизу. Миникарта маленькая (тап — большая), ＋/− убраны (щипок).</div>
+      </div>
+
+      <div class="ph">
+        <h3><span class="tag b">Вариант Б</span> всё у большого пальца</h3>
+        <div class="scr">
+          <div class="bg"><svg id="bgB" viewBox="-150 -60 300 650" preserveAspectRatio="xMidYMid slice"></svg></div>
+          <div class="top">
+            <span class="pill">🕘 09:23</span>
+            <span class="pill">🪙 3 050</span>
+            <span class="sp"></span>
+            <span class="dbtn">📱<span class="bd">!</span></span>
+          </div>
+          <div class="mm round" style="top:66px"><em>Рахманинова</em></div>
+          <div class="btmcard"><small>опаздываешь 23 мин</small>➜ ЦФЗ · 250 м</div>
+          <div class="joy"></div>
+          <div class="rush two"><span class="hp"></span>РЫВОК</div>
+        </div>
+        <div class="note"><b>Минимум сверху:</b> город виден почти целиком. Цель — между джойстиком и «Рывком», рядом с пальцами. Рейтинг и транспорт — только в телефоне. Минус: карточка мельче.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== 3. Эталоны ===================== -->
+  <section>
+    <h2><b>3</b> Эталоны — уровень, к которому тянем город</h2>
+    <div class="row">
+      <div class="card"><h3><span class="tag a">house2</span> старая пятиэтажка</h3><img class="shot" src="img/ref_house2.jpg" alt="house2"></div>
+      <div class="card"><h3><span class="tag a">house3</span> Б. Московская, 136</h3><img class="shot" src="img/ref_house3.jpg" alt="house3"></div>
+      <div class="card"><h3><span class="tag now">Игра</span> тот же масштаб</h3><img class="shot" src="img/now_start.jpg" alt="Игра, общий вид"></div>
+    </div>
+  </section>
+</div>
+
+<script>
+/* ---------- мини-изометрия: один и тот же двор двумя палитрами ---------- */
+const NS = 'http://www.w3.org/2000/svg', S = 6.2, C30 = Math.cos(Math.PI / 6), S30 = .5;
+const P = (x, y, z = 0) => [(x - y) * C30 * S, (x + y) * S30 * S - z * S];
+const pts = a => a.map(p => P(...p).map(v => v.toFixed(1)).join(',')).join(' ');
+function el(svg, tag, at){ const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); svg.appendChild(e); return e; }
+function poly(svg, a, fill, extra = {}){ return el(svg, 'polygon', Object.assign({points:pts(a), fill, stroke:'rgba(27,21,48,.25)', 'stroke-width':.6, 'stroke-linejoin':'round'}, extra)); }
+const hex = (h, k) => { const n = parseInt(h.slice(1), 16); let r = n >> 16, g = n >> 8 & 255, b = n & 255; r = Math.min(255, r * k); g = Math.min(255, g * k); b = Math.min(255, b * k); return `rgb(${r|0},${g|0},${b|0})`; };
+const mix = (a, b, t) => { const A = parseInt(a.slice(1), 16), Bn = parseInt(b.slice(1), 16); const c = s => Math.round(((A >> s) & 255) * (1 - t) + ((Bn >> s) & 255) * t); return '#' + [c(16), c(8), c(0)].map(v => v.toString(16).padStart(2, '0')).join(''); };
+
+const PAL = {
+  now: {
+    grass:'#C3E5A8', grass2:'#C3E5A8', road:'#CDCCD3', dash:'#FFFFFF', walk:'#E6E2EC', curb:'#E6E2EC',
+    walls:['#E4DBFF','#DCE8F4','#F3DFF1'], roof:w => mix(w, '#FFFFFF', .45), parapet:null, socle:null, acc:null,
+    win:'#6E9CC8', frame:'#ECEAF2', tree:['#86CF6E','#86CF6E'], courier:{k:1, bag:'#FF5A1F', shadow:false}
+  },
+  new: {
+    grass:'#B4D88A', grass2:'#A6CE7C', road:'#8C8A93', dash:'#F4F1E8', walk:'#E7DCC6', curb:'#FBF8F1',
+    walls:['#EAD9B8','#E9CBA9','#DCDFE2'], roof:() => '#B9BCC2', parapet:'#D8D2C6', socle:'#9A8F84', acc:'#D9895C',
+    win:'#56789A', frame:'#FFFFFF', tree:['#6DB65A','#3F8F5A'], courier:{k:1.3, bag:'#FFC21A', shadow:true}
+  }
+};
+
+function box(svg, x, y, w, d, h, wall, roof, pal, floors){
+  const L = [[x, y + d, 0], [x + w, y + d, 0], [x + w, y + d, h], [x, y + d, h]];      // левая (видимая) грань
+  const R = [[x + w, y, 0], [x + w, y + d, 0], [x + w, y + d, h], [x + w, y, h]];      // правая грань
+  poly(svg, L, hex(wall, .96)); poly(svg, R, hex(wall, .80));
+  const fh = h / floors;
+  // цоколь
+  if (pal.socle){
+    poly(svg, [[x, y + d, 0], [x + w, y + d, 0], [x + w, y + d, .9], [x, y + d, .9]], pal.socle, {stroke:'none'});
+    poly(svg, [[x + w, y, 0], [x + w, y + d, 0], [x + w, y + d, .9], [x + w, y, .9]], hex(pal.socle, .85), {stroke:'none'});
+  }
+  // лестничные вставки
+  const bay = 3, nb = Math.floor(w / bay);
+  const stairs = pal.acc ? [Math.floor(nb * .25), Math.floor(nb * .75)] : [];
+  for (const s of stairs){ const u = x + s * bay; poly(svg, [[u, y + d, .9], [u + bay, y + d, .9], [u + bay, y + d, h], [u, y + d, h]], pal.acc, {stroke:'none'}); }
+  // окна: левая грань
+  for (let f = 0; f < floors; f++) for (let b = 0; b < nb; b++){
+    const u0 = x + b * bay + .7, u1 = u0 + 1.6, z0 = f * fh + (pal.socle ? 1.3 : .9), z1 = z0 + fh * .5;
+    if (stairs.includes(b)){ if (f < floors - 1) poly(svg, [[u0 + .3, y + d, z0 + fh * .45], [u1 - .3, y + d, z0 + fh * .45], [u1 - .3, y + d, z1 + fh * .35], [u0 + .3, y + d, z1 + fh * .35]], pal.win, {stroke:'none'}); continue; }
+    poly(svg, [[u0 - .15, y + d, z0 - .15], [u1 + .15, y + d, z0 - .15], [u1 + .15, y + d, z1 + .15], [u0 - .15, y + d, z1 + .15]], pal.frame, {stroke:'none'});
+    poly(svg, [[u0, y + d, z0], [u1, y + d, z0], [u1, y + d, z1], [u0, y + d, z1]], pal.win, {stroke:'none'});
+  }
+  // окна: правая грань
+  const nd = Math.floor(d / bay);
+  for (let f = 0; f < floors; f++) for (let b = 0; b < nd; b++){
+    const v0 = y + b * bay + .7, v1 = v0 + 1.6, z0 = f * fh + (pal.socle ? 1.3 : .9), z1 = z0 + fh * .5;
+    poly(svg, [[x + w, v0, z0], [x + w, v1, z0], [x + w, v1, z1], [x + w, v0, z1]], hex(pal.win, .85), {stroke:'none'});
+  }
+  // крыша
+  poly(svg, [[x, y, h], [x + w, y, h], [x + w, y + d, h], [x, y + d, h]], roof);
+  if (pal.parapet){
+    const e = .6;
+    poly(svg, [[x + e, y + e, h], [x + w - e, y + e, h], [x + w - e, y + d - e, h], [x + e, y + d - e, h]], hex(roof.startsWith('#') ? roof : '#B9BCC2', .93), {stroke:'none'});
+    poly(svg, [[x, y + d, h], [x + w, y + d, h], [x + w, y + d, h + .5], [x, y + d, h + .5]], pal.parapet, {stroke:'none'});
+    poly(svg, [[x + w, y, h], [x + w, y + d, h], [x + w, y + d, h + .5], [x + w, y, h + .5]], hex(pal.parapet, .85), {stroke:'none'});
+    // вентблоки
+    for (let k = 0; k < Math.floor(w / 7); k++){ const vx = x + 3 + k * 7, vy = y + d / 2 - .6; smallBox(svg, vx, vy, 1.4, 1.2, h, h + 1.1, '#E4E0D8'); }
+  }
+}
+function smallBox(svg, x, y, w, d, z0, z1, c){
+  poly(svg, [[x, y + d, z0], [x + w, y + d, z0], [x + w, y + d, z1], [x, y + d, z1]], hex(c, .95), {'stroke-width':.4});
+  poly(svg, [[x + w, y, z0], [x + w, y + d, z0], [x + w, y + d, z1], [x + w, y, z1]], hex(c, .8), {'stroke-width':.4});
+  poly(svg, [[x, y, z1], [x + w, y, z1], [x + w, y + d, z1], [x, y + d, z1]], c, {'stroke-width':.4});
+}
+function tree(svg, x, y, pal, k){
+  const [cx, cy] = P(x, y, 0);
+  el(svg, 'ellipse', {cx, cy:cy + 1, rx:9 * k, ry:4.5 * k, fill:'rgba(27,21,48,.18)'});
+  el(svg, 'rect', {x:cx - 1.5, y:cy - 12, width:3, height:12, fill:'#8A5A3C'});
+  const c = pal.tree[k > 1 ? 1 : 0];
+  el(svg, 'polygon', {points:`${cx},${cy - 40 * k} ${cx + 11 * k},${cy - 14} ${cx - 11 * k},${cy - 14}`, fill:c, stroke:'rgba(27,21,48,.3)', 'stroke-width':.6});
+  el(svg, 'polygon', {points:`${cx},${cy - 40 * k} ${cx + 11 * k},${cy - 14} ${cx + 2},${cy - 16}`, fill:hex(c.length === 7 ? c : '#86CF6E', .82)});
+}
+function courier(svg, x, y, pal){
+  const k = pal.courier.k * 1.5, [cx, cy] = P(x, y, 0);
+  if (pal.courier.shadow) el(svg, 'ellipse', {cx, cy, rx:7 * k, ry:3.5 * k, fill:'rgba(27,21,48,.35)'});
+  el(svg, 'ellipse', {cx, cy, rx:16, ry:8, fill:'none', stroke:'#14C4A6', 'stroke-width':2, opacity:.9});
+  el(svg, 'rect', {x:cx - 3 * k, y:cy - 10 * k, width:6 * k, height:10 * k, rx:2, fill:'#2D3A5A'});
+  el(svg, 'rect', {x:cx - 3.5 * k, y:cy - 18 * k, width:7 * k, height:9 * k, rx:2.5, fill:'#FF5A1F', stroke:'#1B1530', 'stroke-width':.8});
+  el(svg, 'circle', {cx, cy:cy - 21.5 * k, r:3.2 * k, fill:'#F2C9A5', stroke:'#1B1530', 'stroke-width':.8});
+  el(svg, 'rect', {x:cx + 1.5 * k, y:cy - 19 * k, width:6 * k, height:7.5 * k, rx:1.5, fill:pal.courier.bag, stroke:'#1B1530', 'stroke-width':.8});
+}
+function scene(svg, pal, opt = {}){
+  svg.innerHTML = '';
+  const G = 40;
+  // земля
+  poly(svg, [[-10, -10], [G + 10, -10], [G + 10, G + 10], [-10, G + 10]], pal.grass, {stroke:'none'});
+  if (pal.grass2 !== pal.grass) for (const [a, b, w, d] of [[2, 27, 9, 6], [30, 2, 8, 6], [-6, 5, 7, 10]]) poly(svg, [[a, b], [a + w, b], [a + w, b + d], [a, b + d]], pal.grass2, {stroke:'none'});
+  // улица вдоль x
+  poly(svg, [[-10, 17], [G + 10, 17], [G + 10, 18.4], [-10, 18.4]], pal.curb, {stroke:'none'});
+  poly(svg, [[-10, 18.4], [G + 10, 18.4], [G + 10, 25.6], [-10, 25.6]], pal.walk === pal.road ? pal.road : pal.road, {stroke:'none'});
+  for (let x = -8; x < G + 8; x += 5) poly(svg, [[x, 21.8], [x + 2.5, 21.8], [x + 2.5, 22.2], [x, 22.2]], pal.dash, {stroke:'none'});
+  poly(svg, [[-10, 15], [G + 10, 15], [G + 10, 17], [-10, 17]], pal.walk, {stroke:'none'});
+  poly(svg, [[-10, 25.6], [G + 10, 25.6], [G + 10, 27], [-10, 27]], pal.curb, {stroke:'none'});
+  poly(svg, [[-10, 27], [G + 10, 27], [G + 10, 28.6], [-10, 28.6]], pal.walk, {stroke:'none'});
+  // дорожка во двор
+  poly(svg, [[18, 28.6], [20, 28.6], [20, G + 10], [18, G + 10]], pal.walk, {stroke:'none'});
+  // объекты по глубине
+  const objs = [
+    {d:4 + 9 + 4, f:() => box(svg, 3, 3, 30, 9, 15, pal.walls[0], pal.roof(pal.walls[0]), pal, 5)},
+    {d:3 + 33 + 6, f:() => box(svg, 3, 31, 12, 9, 27, pal.walls[1], pal.roof(pal.walls[1]), pal, 9)},
+    {d:24 + 33 + 4, f:() => box(svg, 23, 31, 15, 8, 15, pal.walls[2], pal.roof(pal.walls[2]), pal, 5)},
+    {d:36 + 14, f:() => tree(svg, 36, 14, pal, 1)},
+    {d:1 + 14, f:() => tree(svg, 1, 14, pal, 1)},
+    {d:21 + 44, f:() => tree(svg, 21, 44, pal, 1.15)},
+    {d:17 + 30, f:() => courier(svg, 17, 30, pal)},
+  ];
+  objs.sort((a, b) => a.d - b.d).forEach(o => o.f());
+}
+scene(document.getElementById('sNow'), PAL.now);
+scene(document.getElementById('sNew'), PAL.new);
+scene(document.getElementById('bgA'), PAL.new);
+scene(document.getElementById('bgB'), PAL.new);
+const sw = (id, list) => { const w = document.getElementById(id); for (const [c, t] of list) w.insertAdjacentHTML('beforeend', `<i style="background:${c}" title="${t}"></i>`); };
+sw('swNow', [['#E4DBFF','стена'],['#DCE8F4','стена'],['#F3DFF1','стена'],[mix('#E4DBFF','#FFFFFF',.45),'крыша'],['#CDCCD3','дорога'],['#E6E2EC','тротуар'],['#C3E5A8','трава']]);
+sw('swNew', [['#EAD9B8','стена'],['#E9CBA9','стена'],['#DCDFE2','стена'],['#D9895C','лестницы'],['#B9BCC2','крыша'],['#8C8A93','асфальт'],['#E7DCC6','тротуар'],['#B4D88A','трава']]);
+</script>
+</body>
+</html>

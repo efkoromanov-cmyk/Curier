@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Эталон: пятиэтажка</title>
+<style>html,body{margin:0;height:100%;background:#f3f1ec;overflow:hidden;font:14px sans-serif}
+#ui{position:fixed;left:12px;top:12px;background:#fffe;padding:8px 12px;border-radius:10px;max-width:420px}
+#ui b.ok{color:#2c8a3e} #ui b.bad{color:#c0392b}</style></head>
+<body><div id="ui">Эталон пятиэтажки v3 · мышь: крутить · колесо: приблизить<br><span id="chk"></span></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+/* ===== Эталон дома v3: всё стоит на сетке пролётов (BAY), каждая деталь регистрируется и проверяется на пересечения ===== */
+const T = THREE;
+const R = new T.WebGLRenderer({antialias:true}); R.setSize(innerWidth,innerHeight); R.setPixelRatio(devicePixelRatio);
+R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap; document.body.appendChild(R.domElement);
+const S = new T.Scene(); S.background = new T.Color(0xf3f1ec);
+const cam = new T.PerspectiveCamera(28, innerWidth/innerHeight, 1, 2000);
+S.add(new T.HemisphereLight(0xffffff, 0xcfc4ae, .7));
+const sun = new T.DirectionalLight(0xfff6ea, .6); sun.position.set(-50,90,60); sun.castShadow = true;
+sun.shadow.mapSize.set(2048,2048); sun.shadow.bias = -.0005; Object.assign(sun.shadow.camera,{left:-60,right:60,top:60,bottom:-60,far:300}); S.add(sun);
+const fill = new T.DirectionalLight(0xe8eeff, .25); fill.position.set(60,30,-40); S.add(fill);
+
+/* случайность с зерном — дом всегда одинаковый */
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+const C = {brick:'#4b4543', brickLine:'#423c3a', plinth:0x6b6360, parapet:0x48423f, cap:0x5d5755, roof:0x5b5654,
+  cream:0xf1ebdf, cream2:0xe2d9c8, sill:0xd8d2c6, glass:0x7f97ad, glassHi:0xa6bccd, door:0x707479, metal:0x55595e,
+  pipe:0x6a6462, pave:0xe6dccb, pave2:0xd8ccb6, curb:0xcfc9bd, grass:0xb9d39a, asph:0x9e9ca2, plant:0x4f7d33, plant2:0x6a9a42,
+  wood:0xb98a5e, fence:0xe8e2d2, lamp:0x8b8d92, urn:0x4f6b4f};
+
+/* кирпич: текстура на 1,2 × 1,2 м, повтор по реальному размеру грани — на торцах кирпич не сплющен */
+const brickCanvas = (()=>{ const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  g.fillStyle = C.brick; g.fillRect(0,0,128,128); g.fillStyle = C.brickLine;
+  for (let y=0; y<128; y+=8){ g.fillRect(0,y,128,1); for (let x=(y/8%2)*16; x<128; x+=32) g.fillRect(x,y,1,8); } return c; })();
+function brickMat(w,h){ const t = new T.CanvasTexture(brickCanvas); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(w/1.2, h/1.2); return new T.MeshLambertMaterial({map:t}); }
+function brickBox(w,h,d,x,y,z,p){ const side = brickMat(d,h), face = brickMat(w,h), top = mat(C.parapet);
+  return add(new T.Mesh(new T.BoxGeometry(w,h,d),[side,side,top,top,face,face]),p,x,y+h/2,z); }
+
+const M = {}; const mat = c => M[c] || (M[c] = new T.MeshLambertMaterial({color:c}));
+function add(m,p,x,y,z){ m.position.set(x,y,z); m.castShadow = m.receiveShadow = true; (p||S).add(m); return m; }
+/* все размеры — от НИЗА детали (y = низ) */
+function box(w,h,d,c,x,y,z,p){ return add(new T.Mesh(new T.BoxGeometry(w,h,d),mat(c)),p,x,y+h/2,z); }
+function rbox(w,h,d,r,c,x,y,z,p){ r = Math.min(r,w/2-.005,h/2-.005,d/2-.005); const s = new T.Shape(), a = w/2-r, b = h/2-r;
+  s.moveTo(-a,-b); s.lineTo(a,-b); s.lineTo(a,b); s.lineTo(-a,b); s.lineTo(-a,-b);
+  const g = new T.ExtrudeGeometry(s,{depth:d-2*r, bevelEnabled:true, bevelThickness:r, bevelSize:r, bevelSegments:3, curveSegments:4});
+  g.translate(0,0,-(d-2*r)/2); return add(new T.Mesh(g,mat(c)),p,x,y+h/2,z); }
+function cyl(r,h,c,x,y,z,p,seg=16){ return add(new T.Mesh(new T.CylinderGeometry(r,r,h,seg),mat(c)),p,x,y+h/2,z); }
+function grp(x,y,z,ry,p){ const g = new T.Group(); g.position.set(x,y,z); g.rotation.y = ry||0; (p||S).add(g); return g; }
+function bush(x,y,z,s,p){ const g = grp(x,y,z,0,p);
+  [[0,0,0,1],[.38,-.05,.1,.75],[-.38,-.04,-.05,.8],[0,.28,0,.65]].forEach(([a,b,c,k],i)=>add(new T.Mesh(new T.IcosahedronGeometry(.3*s*k,1),mat(i%2?C.plant2:C.plant)),g,a*s,.3*s+b*s,c*s)); return g; }
+
+/* ===== реестр деталей для проверки ===== */
+const PARTS = [], SOLID = [], FACING = [], INNER = [];   /* INNER: пары деталей внутри одной группы, которые не должны пересекаться */
+const part = (name, obj) => (PARTS.push({name, obj}), obj);
+const solid = (name, x0,x1,y0,y1,z0,z1) => SOLID.push({name, b:new T.Box3(new T.Vector3(x0,y0,z0), new T.Vector3(x1,y1,z1))});
+
+/* ===== размеры дома: 3 подъезда × 5 пролётов по 2,7 м ===== */
+const BAY = 2.7, NB = 5, SEC = 3, SW = BAY*NB, LEN = SW*SEC, DEP = 11, FRONT = DEP/2, BACK = -DEP/2;
+const PLH = .9, FH = 2.8, FL = 5, HT = PLH + FL*FH, PAR = .7, PYL = .4;   /* цоколь, этаж, этажей, верх стен, парапет, вынос лестничной клетки */
+const yF = f => PLH + f*FH;                                                /* уровень пола этажа f */
+const WIN_TOP = 2.25;                                                      /* верх всех окон и дверей от пола — одна линия */
+const secX = s => -LEN/2 + SW*s, bayX = (s,b) => secX(s) + BAY*(b+.5);
+
+/* ===== окно: проём у поверхности стены, начало координат — низ проёма; рама, импост, форточка, отлив ===== */
+function win(p, x, y, z, ry, w, h, o={}){ const g = grp(x,y,z,ry,p), f = .08;
+  box(w,h,.04,C.glass,0,0,.02,g); box(w*.26,h*.84,.01,C.glassHi,-w*.2,h*.08,.045,g);
+  box(w+2*f,f,.12,C.cream,0,-f,.06,g); box(w+2*f,f,.12,C.cream,0,h,.06,g);
+  box(f,h,.12,C.cream,-w/2-f/2,0,.06,g); box(f,h,.12,C.cream,w/2+f/2,0,.06,g);
+  if (w > 1){ box(.06,h,.1,C.cream,0,0,.05,g); box(w/2,.06,.1,C.cream,w/4,h*.7,.05,g); }
+  else if (o.transom) box(w,.06,.1,C.cream,0,h*.72,.05,g);
+  if (o.sill !== false){ const s = box(w+.3,.06,.24,C.sill,0,-f-.07,.13,g); s.rotation.x = .08; }   /* отлив с уклоном от стены */
+  return g; }
+
+/* ===== балкон: плита, сплошное кремовое ограждение, за ним дверь и окно; зелень внутри ===== */
+function balcony(p, x, y, z, ry, name){ const BW = 2.3, D = 1.2, g = part(name, grp(x,y,z,ry,p));
+  rbox(BW,.18,D,.04,C.cream2,0,-.18,D/2,g);
+  const wf = rbox(BW,1,.12,.04,C.cream,0,0,D-.06,g);
+  const wl = rbox(.12,1,D-.12,.03,C.cream,-BW/2+.06,0,(D-.12)/2,g), wr = rbox(.12,1,D-.12,.03,C.cream,BW/2-.06,0,(D-.12)/2,g);
+  rbox(BW+.04,.07,.2,.03,C.cream,0,1,D-.08,g);
+  win(g,-.62,.1,0,0,.7,WIN_TOP-.1,{sill:false, transom:true});         /* балконная дверь */
+  win(g,.5,.95,0,0,1,WIN_TOP-.95,{sill:false});                         /* окно рядом */
+  const k = rnd();
+  if (k < .55){ rbox(BW-.5,.35,.3,.04,0x8a6a52,0,.1,.55,g); for (let i=0;i<3;i++){ const b = bush(-.45+i*.45,.42,.55,.65+rnd()*.12,g); [wf,wl,wr].forEach(w=>INNER.push([name+' зелень', b, w])); } }   /* ящик с зеленью у стены, кусты не доходят до ограждения */
+  else if (k < .7){ { const r = cyl(.02,BW-.3,0xdddddd,0,0,.7,g,4); r.rotation.z = Math.PI/2; r.position.y = 1.8; } [0xffffff,0x6fb3e0,0xf2a3b5].forEach((c,i)=>box(.4,.5,.02,c,-.6+i*.6,1.25,.7,g)); }
+  return g; }
+
+/* ===== водосток: воронка под парапетом, труба, колено и лоток ===== */
+function drain(p, x, z, ry, name){ const g = part(name, grp(x,0,z,ry,p));
+  box(.26,.3,.26,C.pipe,0,HT-.45,.16,g); cyl(.07,HT-.85,C.pipe,0,.4,.16,g,10);
+  const e = cyl(.07,.4,C.pipe,0,0,0,g,10); e.rotation.x = Math.PI/4; e.position.set(0,.33,.28);
+  box(.24,.05,.55,C.pave2,0,0,.62,g); return g; }
+
+/* ===== подъезд: крыльцо, ступень, дверь, козырёк на стойках, лампа, домофон, табличка ===== */
+function entrance(p, x, z, n){ const g = part('подъезд '+n, grp(x,0,z,0,p));
+  rbox(2.3,.35,1.4,.04,C.pave2,0,0,.7,g); rbox(2.3,.17,.35,.03,C.pave2,0,0,1.575,g);
+  const f = .1; box(1.4+2*f,f,.14,C.cream,0,2.55,.07,g); box(f,2.2,.14,C.cream,-.75,.35,.07,g); box(f,2.2,.14,C.cream,.75,.35,.07,g);
+  [-.35,.35].forEach(dx=>{ box(.68,2.2,.05,C.door,dx,.35,.025,g); box(.4,.55,.01,C.glass,dx,1.85,.055,g); box(.04,.28,.05,C.metal,dx>0?-.28+dx:.28+dx,1.25,.075,g); });
+  box(.22,.32,.04,C.metal,1.0,1.25,.02,g);                                          /* домофон */
+  rbox(2.3,.16,1.5,.05,C.cream,0,2.85,.75,g);                                       /* козырёк */
+  [-1.05,1.05].forEach(dx=>cyl(.05,2.5,C.metal,dx,.35,1.3,g,8));                  /* стойки на крыльце */
+  const l = box(.36,.08,.36,0xfff3c4,0,2.77,.45,g); l.material = new T.MeshBasicMaterial({color:0xfff3c4});
+  box(.62,.36,.04,0x2f5d9e,0,3.3,.02,g); box(.5,.04,.01,0xffffff,0,3.42,.045,g);   /* табличка с номером подъезда */
+  return g; }
+
+/* ===== скамейка: сиденье смотрит в +z локально, спинка сзади. face — точка, куда должен смотреть сидящий ===== */
+function bench(x, z, ry, face, name){ const g = part(name, grp(x,0,z,ry));
+  rbox(1.5,.07,.42,.02,C.wood,0,.42,0,g); const b = rbox(1.5,.38,.06,.02,C.wood,0,.55,-.2,g); b.rotation.x = -.15;
+  [-.6,.6].forEach(dx=>{ box(.06,.42,.38,C.metal,dx,0,0,g); box(.06,.55,.06,C.metal,dx,.42,-.2,g); });
+  FACING.push({name, g, face}); return g; }
+function urn(x,z,name){ const g = part(name, grp(x,0,z)); cyl(.2,.55,C.urn,0,0,0,g,12); cyl(.22,.05,C.metal,0,.55,0,g,12); return g; }
+
+/* ===== коробка дома ===== */
+const house = grp(0,0,0);
+brickBox(LEN, HT-PLH, DEP, 0, PLH, 0, house);
+box(LEN, PLH, DEP, C.plinth, 0, 0, 0, house);
+solid('стены', -LEN/2, LEN/2, 0, HT, BACK, FRONT);
+/* лестничные клетки выступают вперёд на 0,4 м — пролёт 2 каждого подъезда */
+for (let s=0; s<SEC; s++){ const x = bayX(s,2);
+  brickBox(BAY, HT-PLH, PYL, x, PLH, FRONT+PYL/2, house); box(BAY, PLH, PYL, C.plinth, x, 0, FRONT+PYL/2, house);
+  solid('лестн. клетка '+(s+1), x-BAY/2, x+BAY/2, 0, HT+PAR, FRONT, FRONT+PYL); }
+/* кровля и парапет с крышкой */
+box(LEN-.7,.06,DEP-.7,C.roof,0,HT,0,house);
+box(LEN,PAR,.35,C.parapet,0,HT,FRONT-.175,house); box(LEN,PAR,.35,C.parapet,0,HT,BACK+.175,house);
+box(.35,PAR,DEP-.7,C.parapet,-LEN/2+.175,HT,0,house); box(.35,PAR,DEP-.7,C.parapet,LEN/2-.175,HT,0,house);
+rbox(LEN+.1,.1,.45,.03,C.cap,0,HT+PAR,FRONT-.175,house); rbox(LEN+.1,.1,.45,.03,C.cap,0,HT+PAR,BACK+.175,house);
+rbox(.45,.1,DEP-.8,.03,C.cap,-LEN/2+.175,HT+PAR,0,house); rbox(.45,.1,DEP-.8,.03,C.cap,LEN/2-.175,HT+PAR,0,house);
+solid('парапет перед', -LEN/2, LEN/2, HT, HT+PAR, FRONT-.35, FRONT); solid('парапет зад', -LEN/2, LEN/2, HT, HT+PAR, BACK, BACK+.35);
+solid('парапет лев', -LEN/2, -LEN/2+.35, HT, HT+PAR, BACK, FRONT); solid('парапет прав', LEN/2-.35, LEN/2, HT, HT+PAR, BACK, FRONT);
+for (let s=0; s<SEC; s++){ const x = bayX(s,2); box(BAY,PAR,PYL,C.parapet,x,HT,FRONT+PYL/2,house); rbox(BAY+.1,.1,PYL+.12,.03,C.cap,x,HT+PAR,FRONT+PYL/2,house); }
+
+/* продухи в цоколе — по центру пролётов, кроме подъездов */
+for (let s=0; s<SEC; s++) for (let b=0; b<NB; b++){ if (b !== 2) box(.4,.2,.02,0x3a3533,bayX(s,b),.3,FRONT+.01,house); box(.4,.2,.02,0x3a3533,bayX(s,b),.3,BACK-.01,house); }
+
+/* ===== фасад со стороны улицы: [балкон | окно | лестница | окно | балкон] ===== */
+for (let s=0; s<SEC; s++){
+  for (let f=0; f<FL; f++){ const y = yF(f);
+    [0,4].forEach(b=>{ if (f) balcony(house, bayX(s,b), y, FRONT, 0, `балкон п${s+1} э${f+1} ${b?'пр':'лев'}`); else part(`окно п${s+1} э1 ${b}`, win(house, bayX(s,b), y+.85, FRONT, 0, 1.4, WIN_TOP-.85)); });
+    [1,3].forEach(b=>part(`окно п${s+1} э${f+1} ${b}`, win(house, bayX(s,b), y+.85, FRONT, 0, 1.4, WIN_TOP-.85)));
+    if (f) part(`окно лестн. п${s+1} ${f}`, win(house, bayX(s,2), y+.3, FRONT+PYL, 0, 1.1, 1.2, {transom:true}));   /* окна площадок между этажами */
+  }
+  entrance(house, bayX(s,2), FRONT+PYL, s+1);
+  drain(house, secX(s)+2*BAY-.16, FRONT, 0, `водосток п${s+1} лев`); drain(house, secX(s)+3*BAY+.16, FRONT, 0, `водосток п${s+1} прав`);
+}
+/* ===== двор: [окно | балкон | окно | балкон | окно], кухни — узкие окна ===== */
+for (let s=0; s<SEC; s++) for (let f=0; f<FL; f++){ const y = yF(f);
+  for (let b=0; b<NB; b++){ const x = bayX(s,b);
+    if ((b===1 || b===3) && f) balcony(house, x, y, BACK, Math.PI, `балкон двор п${s+1} э${f+1} ${b}`);
+    else part(`окно двор п${s+1} э${f+1} ${b}`, win(house, x, y+.85, BACK, Math.PI, b===2?1.1:1.4, WIN_TOP-.85)); } }
+for (let s=1; s<SEC; s++) drain(house, secX(s), BACK, Math.PI, `водосток двор ${s}`);
+/* ===== торцы: по два окна на этаж; угловые водостоки и номер дома ===== */
+for (let f=0; f<FL; f++) [-2.4,2.4].forEach(z=>{
+  part(`окно торец лев э${f+1} ${z}`, win(house, -LEN/2, yF(f)+.85, z, -Math.PI/2, 1.1, WIN_TOP-.85));
+  part(`окно торец прав э${f+1} ${z}`, win(house, LEN/2, yF(f)+.85, z, Math.PI/2, 1.1, WIN_TOP-.85)); });
+[[-1,FRONT-.4],[-1,BACK+.4],[1,FRONT-.4],[1,BACK+.4]].forEach(([k,z],i)=>drain(house, k*LEN/2, z, k*Math.PI/2, 'водосток угол '+i));
+{ const g = part('номер дома', grp(LEN/2, 3.6, FRONT-1.4, Math.PI/2, house)); rbox(.9,.5,.05,.02,0x2f5d9e,0,0,.025,g); box(.6,.08,.01,0xffffff,0,.3,.055,g); box(.3,.14,.01,0xffffff,0,.12,.055,g); }
+
+/* ===== крыша: выход, вентшахты, трубы ===== */
+for (let s=0; s<SEC; s++){
+  const g = part('выход на крышу '+(s+1), grp(bayX(s,2), HT+.06, FRONT-2.2)); brickBox(2,1.7,1.8,0,0,0,g); rbox(2.2,.12,2,.03,C.cap,0,1.7,0,g); box(.8,1.4,.04,C.metal,0,0,.92,g);
+  [1,3].forEach(b=>{ const v = part(`вентшахта п${s+1} ${b}`, grp(bayX(s,b), HT+.06, -1)); brickBox(.8,1,.8,0,0,0,v); rbox(1,.1,1,.03,C.cap,0,1.15,0,v); [-.4,.4].forEach(dx=>box(.06,.15,.06,C.metal,dx,1,0,v)); });
+  const c = part(`трубы п${s+1}`, grp(bayX(s,0), HT+.06, BACK+2)); [-.45,.45].forEach((dx,i)=>{ brickBox(.55,1.6-i*.3,.55,dx,0,0,c); rbox(.65,.1,.65,.03,C.cap,dx,1.6-i*.3,0,c); });
+}
+
+/* ===== земля: газон, отмостка, площадки у подъездов, тротуар, газон с фонарями, проезд ===== */
+box(220,.1,160,C.grass,0,-.1,0,S);
+box(LEN+1.6,.04,DEP+1.6,C.pave2,0,0,0,S);                                         /* отмостка 0,8 м */
+const SW0 = FRONT+2.6, SW1 = FRONT+4.6, DR0 = FRONT+6, DR1 = FRONT+12;
+box(LEN+16,.05,SW1-SW0,C.pave,0,0,(SW0+SW1)/2,S);                                  /* тротуар вдоль дома */
+/* бордюр вдоль x/z с разрывами на примыканиях дорожек */
+function curbX(z,x0,x1,gaps=[]){ let a = x0; [...gaps,[x1,x1]].sort((p,q)=>p[0]-q[0]).forEach(([g0,g1])=>{ if (g0 > a+.05) box(g0-a,.12,.15,C.curb,(a+g0)/2,0,z,S); a = Math.max(a,g1); }); }
+function curbZ(x,z0,z1,gaps=[]){ let a = z0; [...gaps,[z1,z1]].sort((p,q)=>p[0]-q[0]).forEach(([g0,g1])=>{ if (g0 > a+.05) box(.15,.12,g0-a,C.curb,x,0,(a+g0)/2,S); a = Math.max(a,g1); }); }
+const SIDE = LEN/2+3.2, PW = 1.6;                                                 /* боковые дорожки вдоль торцов во двор */
+const padGaps = [0,1,2].map(s=>[secX(s)+SW/2-BAY*1.4, secX(s)+SW/2+BAY*1.4]);
+curbX(SW0,-LEN/2-8,LEN/2+8,[...padGaps,[-SIDE-PW/2,-SIDE+PW/2],[SIDE-PW/2,SIDE+PW/2]]); curbX(SW1,-LEN/2-8,LEN/2+8);
+solid('тротуар', -LEN/2-8, LEN/2+8, 0, .05, SW0, SW1);
+box(LEN+40,.04,DR1-DR0,C.asph,0,0,(DR0+DR1)/2,S); [DR0,DR1].forEach(z=>box(LEN+40,.12,.15,C.curb,0,0,z,S));
+
+for (let s=0; s<SEC; s++){ const x0 = secX(s), e = x0+2*BAY;                       /* e — левый край лестничной клетки */
+  box(BAY*2.8,.06,SW0-FRONT-.1,C.pave,x0+SW/2,0,(FRONT+SW0)/2,S);                  /* входная площадка до тротуара */
+  bench(e-1.05, FRONT+2.0, 0, [e-1.05, SW1+5], `лавка п${s+1} лев`); bench(e+BAY+1.05, FRONT+2.0, 0, [e+BAY+1.05, SW1+5], `лавка п${s+1} прав`);
+  urn(e-2.15, FRONT+2.05, `урна п${s+1} лев`); urn(e+BAY+2.15, FRONT+2.05, `урна п${s+1} прав`);
+  /* палисадники под окнами первого этажа */
+  [[x0+.25, e-2.55],[e+BAY+2.55, x0+SW-.25]].forEach(([a,b],i)=>{ const g = part(`палисадник п${s+1} ${i}`, grp((a+b)/2,0,FRONT+1.05)), L = b-a;
+    box(L,.03,1.7,0x8d7b62,0,.02,0,g);
+    for (let k=0; k<=Math.round(L/.9); k++) box(.06,.5,.06,C.fence,-L/2+.03+k*(L-.06)/Math.round(L/.9),0,.82,g);
+    box(L,.05,.04,C.fence,0,.42,.82,g); box(L,.05,.04,C.fence,0,.2,.82,g);
+    [-L/2+.03, L/2-.03].forEach(xx=>{ box(.04,.05,1.6,C.fence,xx,.42,0,g); box(.04,.5,.06,C.fence,xx,0,-.78,g); });
+    for (let k=0; k<3; k++) bush(-L/2+.75+k*(L-1.5)/2, .03, -.05+(k%2)*.15, .9+rnd()*.2, g);   /* кусты строго внутри забора */ });
+}
+function lamp(x,z,name){ const g = part(name, grp(x,0,z)); cyl(.13,.25,C.lamp,0,0,0,g); cyl(.07,5,C.lamp,0,.25,0,g); cyl(.45,.14,C.lamp,0,5.2,0,g,20);
+  const b = cyl(.33,.04,0xfff8dc,0,5.17,0,g,20); b.material = new T.MeshBasicMaterial({color:0xfff8dc}); return g; }
+for (let k=0; k<=SEC; k++) lamp(-LEN/2+SW*k, (SW1+DR0)/2, 'фонарь '+k);
+function car(x,z,c,name){ const g = part(name, grp(x,0,z)); rbox(4,.8,1.8,.3,c,0,.3,0,g); rbox(2.2,.7,1.6,.25,c,-.2,1.05,0,g); rbox(2.25,.5,1.65,.2,C.glass,-.2,1.12,0,g);
+  [[-1.3,.86],[1.3,.86],[-1.3,-.86],[1.3,-.86]].forEach(([a,b])=>{ const w = cyl(.36,.22,0x3a3a3e,a,0,b,g,14); w.rotation.x = Math.PI/2; w.position.y = .36; }); }
+car(-13,DR1-1.2,0x6d9bc9,'машина 1'); car(-6.5,DR1-1.2,0xe2c26b,'машина 2'); car(9,DR1-1.2,0xe8e6e1,'машина 3');
+function tree(x,z,s,name){ const g = part(name, grp(x,0,z)); cyl(.22*s,2.4*s,0x8a6a52,0,0,0,g);
+  [[0,3.2,0,1.5],[.85,3.85,.3,1.05],[-.8,3.75,-.2,1.15],[0,4.5,0,.95]].forEach(([a,b,c,k],i)=>add(new T.Mesh(new T.IcosahedronGeometry(k*s,1),mat(i%2?C.plant2:C.plant)),g,a*s,b*s,c*s)); }
+tree(-LEN/2-8.5, FRONT-1.5, 1.1, 'дерево у торца л'); tree(LEN/2+8.5, FRONT, 1.2, 'дерево у торца п');
+
+/* ===== двор за домом ===== */
+/* дорожки: вдоль дома, по торцам к улице, отводы к площадкам; все с бордюрами */
+const PBz = BACK-3.7, PB0 = PBz-PW/2, PB1 = PBz+PW/2;                             /* дорожка вдоль дома */
+function slab(x0,x1,z0,z1,name,c=C.pave){ box(x1-x0,.05,z1-z0,c,(x0+x1)/2,0,(z0+z1)/2,S); if (name) solid(name,x0,x1,0,.05,z0,z1); }
+slab(-SIDE+PW/2, SIDE-PW/2, PB0, PB1, 'дорожка вдоль дома');
+[-1,1].forEach(k=>slab(k*SIDE-PW/2, k*SIDE+PW/2, PB0, SW0, 'дорожка у торца '+k));
+const PG = {x:-8, z:BACK-12.5, w:12, d:8}, SP = {x:9, z:BACK-12.5, w:9, d:7};
+const PGn = PG.z+PG.d/2, SPn = SP.z+SP.d/2;
+slab(PG.x-PW/2, PG.x+PW/2, PGn, PB0, 'отвод к детской'); slab(SP.x-PW/2, SP.x+PW/2, SPn, PB0, 'отвод к спортивной');
+curbX(PB1, -SIDE+PW/2, SIDE-PW/2);
+curbX(PB0, -SIDE-PW/2, SIDE+PW/2, [[PG.x-PW/2,PG.x+PW/2],[SP.x-PW/2,SP.x+PW/2]]);
+[-1,1].forEach(k=>{ curbZ(k*(SIDE-PW/2), PB1, SW0); curbZ(k*(SIDE+PW/2), PB0, SW0, k>0?[[BACK+.4,BACK+2.8]]:[]); });
+[PG,SP].forEach(o=>[-1,1].forEach(k=>curbZ(o.x+k*PW/2, o.z+o.d/2, PB0)));
+
+/* детская площадка: мягкое покрытие с бордюром, вход с дорожки */
+slab(PG.x-PG.w/2, PG.x+PG.w/2, PG.z-PG.d/2, PGn, null, 0xe3c48e);
+curbX(PGn, PG.x-PG.w/2, PG.x+PG.w/2, [[PG.x-PW/2,PG.x+PW/2]]); curbX(PG.z-PG.d/2, PG.x-PG.w/2, PG.x+PG.w/2);
+curbZ(PG.x-PG.w/2, PG.z-PG.d/2, PGn); curbZ(PG.x+PG.w/2, PG.z-PG.d/2, PGn);
+{ const g = part('песочница с грибком', grp(PG.x-3.6,0,PG.z-1.2)); rbox(2.6,.32,2.6,.08,0xc9523f,0,0,0,g); box(2.2,.06,2.2,0xf2dc9b,0,.26,0,g);
+  cyl(.08,2.1,0x8a6a52,0,.3,0,g,8); add(new T.Mesh(new T.ConeGeometry(1.3,.6,16),mat(0xd8544a)),g,0,2.7,0); cyl(1.3,.06,0xffffff,0,2.36,0,g,16); }
+{ const g = part('качели', grp(PG.x+2,0,PG.z-2.4));
+  [-1.3,1.3].forEach(dx=>[-1,1].forEach(k=>{ const l = cyl(.06,2.45,0x4f8fd6,dx,0,0,g,8); l.rotation.x = -k*.3; l.position.set(dx,1.17,k*.36);   /* стойки буквой А */ }));
+  const top = cyl(.07,2.8,0x4f8fd6,0,0,0,g,8); top.rotation.z = Math.PI/2; top.position.set(0,2.33,0);
+  [-.25,.25].forEach(dx=>box(.02,1.75,.02,C.metal,dx,.55,0,g)); rbox(.65,.07,.36,.02,0xf2c14e,0,.5,0,g); }
+{ const g = part('горка', grp(PG.x+4.2,0,PG.z+.4));
+  [[-.55,-.55],[.55,-.55],[-.55,.55],[.55,.55]].forEach(([a,b])=>cyl(.06,1.45,0x7bc96f,a,0,b,g,8));
+  rbox(1.3,.1,1.3,.03,0xf2c14e,0,1.4,0,g); [-.6,.6].forEach(dx=>box(.05,.6,.05,0x7bc96f,dx,1.5,.6,g)); box(1.25,.05,.05,0x7bc96f,0,2.05,.6,g);
+  [0,1,2,3].forEach(i=>box(.9,.05,.18,0x7bc96f,0,.3+i*.3,-.75-(3-i)*.06,g));                 /* лесенка сзади */
+  const ch = rbox(.8,.08,2.1,.03,0xf2c14e,0,0,0,g); ch.rotation.x = .6; ch.position.set(0,.82,1.5); }   /* скат вперёд */
+{ const g = part('карусель', grp(PG.x-.3,0,PG.z+1.6)); cyl(.12,.35,C.metal,0,0,0,g,10); cyl(1.05,.1,0xd8544a,0,.35,0,g,24); cyl(.06,.8,C.metal,0,.45,0,g,8);
+  [0,1,2,3].forEach(i=>{ const a = i*Math.PI/2; box(.05,.5,.05,C.metal,Math.cos(a)*.8,.45,Math.sin(a)*.8,g); }); }
+{ const g = part('качалка', grp(PG.x-4.6,0,PG.z+2.3)); cyl(.12,.45,0x9aa0a6,0,0,0,g,8); rbox(.9,.35,.35,.1,0x4fb3a0,0,.45,0,g); rbox(.3,.4,.3,.1,0x4fb3a0,.35,.7,0,g); }
+[-1,1].forEach((k,i)=>{ bench(PG.x+k*4.6, PGn-.45, Math.PI, [PG.x, PG.z], 'лавка детская '+i); urn(PG.x+k*3.5, PGn-.4, 'урна детская '+i); });
+
+/* спортивная площадка: турники, теннисный стол, лавка */
+slab(SP.x-SP.w/2, SP.x+SP.w/2, SP.z-SP.d/2, SPn, null, 0x86ad8f);
+curbX(SPn, SP.x-SP.w/2, SP.x+SP.w/2, [[SP.x-PW/2,SP.x+PW/2]]); curbX(SP.z-SP.d/2, SP.x-SP.w/2, SP.x+SP.w/2);
+curbZ(SP.x-SP.w/2, SP.z-SP.d/2, SPn); curbZ(SP.x+SP.w/2, SP.z-SP.d/2, SPn);
+[[SP.x-2.8,SP.z-.5,2.3],[SP.x-2.8,SP.z-2.3,1.7]].forEach(([x,z,h],i)=>{ const g = part('турник '+i, grp(x,0,z)); [-.9,.9].forEach(dx=>cyl(.06,h,0x4f8fd6,dx,0,0,g,8)); const b = cyl(.04,1.8,C.metal,0,0,0,g,8); b.rotation.z = Math.PI/2; b.position.y = h-.05; });
+{ const g = part('теннисный стол', grp(SP.x+1.8,0,SP.z-1)); box(2.74,.06,1.52,0x2f6f8f,0,.7,0,g); box(2.74,.005,.03,0xffffff,0,.76,0,g); box(.03,.15,1.6,0xdddddd,0,.76,0,g);
+  [[-1.1,-.6],[1.1,-.6],[-1.1,.6],[1.1,.6]].forEach(([a,b])=>box(.06,.7,.06,C.metal,a,0,b,g)); }
+bench(SP.x+2.6, SPn-.45, Math.PI, [SP.x+1.8, SP.z-1], 'лавка спортивная');
+
+/* сушилка для белья, контейнерная площадка у боковой дорожки, клумба, фонари, деревья, кусты вдоль дома */
+{ const g = part('сушилка', grp(-18.5,0,BACK-12.5)); [-2,2].forEach(dx=>{ cyl(.05,2.1,C.metal,dx,0,0,g,8); box(.05,.05,1.3,C.metal,dx,2.05,0,g); });
+  [-.5,0,.5].forEach(dz=>{ const l = cyl(.012,4,0xeeeeee,0,0,dz,g,4); l.rotation.z = Math.PI/2; l.position.y = 2.05; });
+  [0xffffff,0xf2a3b5,0x6fb3e0,0xf2dc9b].forEach((c,i)=>box(.5,.7,.02,c,-1.3+i*.85,1.3,(i%3-1)*.5,g)); }
+{ const g = part('контейнерная площадка', grp(SIDE+PW/2+2.95,0,BACK+1.6)); box(5.2,.06,2.6,C.pave2,0,0,0,g);
+  [-1.8,-.6,.6,1.8].forEach((dx,i)=>rbox(1,1.15,.9,.05,[0x4a7d4a,0x4a7d4a,0x3f5f9e,0xd4a020][i],dx,.06,-.3,g));
+  box(5.2,1.6,.08,C.cream2,0,0,-1.25,g); box(.08,1.6,2.5,C.cream2,2.56,0,0,g); rbox(5.5,.08,2.8,.03,C.cap,0,1.65,-.1,g); }
+{ const g = part('клумба', grp(0,0,BACK-12)); cyl(1.5,.25,C.curb,0,0,0,g,24); cyl(1.35,.27,0x7a5a3e,0,0,0,g,24);
+  for (let i=0;i<10;i++){ const a = i/10*Math.PI*2, r = i%2?.9:.45; cyl(.12,.25,[0xe85d75,0xf2c14e,0xffffff][i%3],Math.cos(a)*r,.25,Math.sin(a)*r,g,8); } }
+[-15,0,15].forEach((x,i)=>lamp(x, PB0-.7, 'фонарь двор '+i));
+[[-27.5,-10,1.1],[-25,-24,1.2],[-14,-26,1],[2,-23,1.15],[16,-25,1.1],[27,-17,1.2],[28,-26,1]].forEach(([x,z,k],i)=>tree(x,z,k,'дерево двор '+i));
+for (let s=0; s<SEC; s++) [0,2,4].forEach(b=>bush(bayX(s,b), 0, BACK-1.35, 1.2));
+
+/* ===== проверка: пересечения деталей между собой и со стенами, куда смотрят скамейки ===== */
+function check(){ S.updateMatrixWorld(true); const bad = [], E = .015;
+  const bx = PARTS.map(p=>({name:p.name, b:new T.Box3().setFromObject(p.obj).expandByScalar(-E)}));
+  for (let i=0; i<bx.length; i++){ for (let j=i+1; j<bx.length; j++) if (bx[i].b.intersectsBox(bx[j].b)) bad.push(bx[i].name+' × '+bx[j].name);
+    for (const s of SOLID) if (bx[i].b.intersectsBox(s.b)) bad.push(bx[i].name+' в стене: '+s.name); }
+  for (const f of FACING){ const p = new T.Vector3(); f.g.getWorldPosition(p); const fw = new T.Vector3(0,0,1).applyQuaternion(f.g.quaternion);
+    if (fw.x*(f.face[0]-p.x) + fw.z*(f.face[1]-p.z) <= 0) bad.push(f.name+' смотрит не туда'); }
+  for (const [n,a,b] of INNER){ const A = new T.Box3().setFromObject(a).expandByScalar(-E), B = new T.Box3().setFromObject(b).expandByScalar(-E); if (A.intersectsBox(B)) bad.push(n+' сквозь ограждение'); }
+  return {parts: PARTS.length, bad}; }
+const res = check(); window.__check = check;
+document.getElementById('chk').innerHTML = `Проверено деталей: ${res.parts} · пересечений и ошибок: ` + (res.bad.length ? `<b class="bad">${res.bad.length}</b><br>` + res.bad.slice(0,8).join('<br>') : '<b class="ok">0</b>');
+console.log('check', res);
+
+let yaw = -.45, pitch = .42, dist = 80, drag = null; const LOOK = new T.Vector3(0,6,3);
+function placeCam(){ cam.position.set(Math.sin(yaw)*Math.cos(pitch)*dist, Math.sin(pitch)*dist, Math.cos(yaw)*Math.cos(pitch)*dist); cam.position.add(LOOK); cam.lookAt(LOOK); }
+addEventListener('pointerdown',e=>drag={x:e.clientX,y:e.clientY}); addEventListener('pointerup',()=>drag=null);
+addEventListener('pointermove',e=>{ if(!drag) return; yaw -= (e.clientX-drag.x)*.006; pitch = Math.min(1.4,Math.max(.08,pitch+(e.clientY-drag.y)*.004)); drag={x:e.clientX,y:e.clientY}; });
+addEventListener('wheel',e=>{ dist = Math.min(220,Math.max(12,dist*(1+e.deltaY*.001))); });
+addEventListener('resize',()=>{ R.setSize(innerWidth,innerHeight); cam.aspect = innerWidth/innerHeight; cam.updateProjectionMatrix(); });
+(function loop(){ placeCam(); R.render(S,cam); requestAnimationFrame(loop); })();
+window.__cam = (y,p,d,x,yy,z)=>{ yaw=y; pitch=p; dist=d; if (x!==undefined) LOOK.set(x,yy,z); };
+</script></body></html>
