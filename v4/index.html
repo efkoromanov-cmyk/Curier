@@ -226,6 +226,7 @@ body.dev #joy,body.dev #joyhint,body.dev #tip,body.dev #boost,body.dev #arrows{d
       <p>v2 · тестовая карта · ЦФЗ, магазины, ПДД</p>
       <button class="gbtn orange big" id="play" type="button">▶ Играть</button>
       <button class="gbtn" id="devStart" type="button" style="margin-top:10px">🛠 Смотреть карту</button>
+      <small>Карта © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></small>
       <p id="ctrlHint">Джойстик — тяни пальцем · ГАЗ — ускорение</p>
     </div>
   </div>
@@ -466,16 +467,18 @@ async function loadNet(){
   for (const b of osm.b){ const p = b[0]; for (let i = 0; i < p.length; i += 2){ x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); y0 = Math.min(y0, p[i + 1]); y1 = Math.max(y1, p[i + 1]); } }
   const tp = (x, y) => [Math.round(((x - x0) * s + pad) * 100) / 100, Math.round(((y1 - y) * s + pad) * 100) / 100];
   WX = (x1 - x0) * s + 2 * pad; WZ = (y1 - y0) * s + 2 * pad;
-  NET = {v:net.v.map(([x, y]) => tp(x, y)), e:net.e.map(([a, b, r, name, br, mid, ring]) => { const pts = []; for (let i = 0; i < mid.length; i += 2) pts.push(tp(mid[i], mid[i + 1])); return {a, b, r, name, br, mid:pts, ring:!!ring}; })};
-  buildRoundabout();
-  fixAngles();
-  smoothNet();
-  /* второстепенные улицы (набросок) */
+  NET = {v:net.v.map(([x, y]) => tp(x, y)), e:net.e.map(([a, b, r, name, br, mid, ring, oneWay, type]) => { const pts = []; for (let i = 0; i < mid.length; i += 2) pts.push(tp(mid[i], mid[i + 1])); return {a, b, r, name, br, mid:pts, ring:!!ring, oneWay, type}; })};
+  const ringPoints = NET.e.filter(e => e.ring).flatMap(e => [NET.v[e.a], ...e.mid]);
+  if (ringPoints.length) {
+    RING.on = true;
+    RING.x = ringPoints.reduce((sum,p) => sum+p[0],0)/ringPoints.length;
+    RING.z = ringPoints.reduce((sum,p) => sum+p[1],0)/ringPoints.length;
+    RING.r = ringPoints.reduce((sum,p) => sum+Math.hypot(p[0]-RING.x,p[1]-RING.z),0)/ringPoints.length;
+  }
   for (const [t, name, br, p] of osm.r){
-    const tt = t === 'service' && name ? 'service_named' : t;
-    if (!M.sketch.types.includes(tt)) continue;
+    if (!['footway','steps','pedestrian','path'].includes(t)) continue;
     const pts = []; for (let i = 0; i < p.length; i += 2) pts.push(tp(p[i], p[i + 1]));
-    if (pts.length > 1) SKETCH.push({pts, name, w:tt === 'service' ? M.sketch.wService : M.sketch.w});
+    if (pts.length > 1) SKETCH.push({pts, name, w:M.sketch.wService});
   }
   for (const [k, p] of osm.a){ const pts = []; for (let i = 0; i < p.length; i += 2) pts.push(tp(p[i], p[i + 1])); AREAS.push({k, pts}); }
   for (const [p, fl, , addr, name] of osm.b){
@@ -689,7 +692,7 @@ function genRoads(){
   /* улицы: ось-ломаная */
   for (const e of NET.e){
     const A = NODES[e.a], B = NODES[e.b], pts = [[A.x, A.z], ...e.mid, [B.x, B.z]];
-    const E = {id:EDGES.length, a:A, b:B, r:e.r, name:e.name, ring:e.ring, pts, cum:cumOf(pts)}; E.len = E.cum[E.cum.length - 1];
+    const E = {id:EDGES.length, a:A, b:B, r:e.r, name:e.name, ring:e.ring, oneWay:e.oneWay, type:e.type, pts, cum:cumOf(pts)}; E.len = E.cum[E.cum.length - 1];
     if (E.ring){ const m = ptAt(pts, E.cum, E.len / 2), rt = RT(dirAt(pts, E.cum, E.len / 2)); E.rs = Math.hypot(m[0] + rt[0] - RING.x, m[1] + rt[1] - RING.z) > Math.hypot(m[0] - RING.x, m[1] - RING.z) ? 1 : -1; }
     EDGES.push(E);
     A.arms.push({e:E, fwd:true, to:B, dir:V2.dir(pts[0], pts[1])});
@@ -709,7 +712,7 @@ function genRoads(){
     }
     n.r = Math.min(M.maxR, r);
     n.ein = n.r + WALK + .8;
-    n.arms.forEach(a => { a.zeb = n.deg !== 2 && !a.e.ring; a.zoff = n.arms.some(b => b.e.ring) && !a.e.ring ? M.ring.zoff : 0; a.ein = n.r + (a.zeb && !a.zoff ? WALK : 0) + .8; });   /* стоп-линия (за «зеброй», если она есть) */
+    n.arms.forEach(a => { a.zeb = n.deg >= 3 && !a.e.ring; a.zoff = n.arms.some(b => b.e.ring) && !a.e.ring ? M.ring.zoff : 0; a.ein = n.r + (a.zeb && !a.zoff ? WALK : 0) + .8; });   /* стоп-линия (за «зеброй», если она есть) */
     /* фазы светофора: самая «прямая» пара выездов — фаза 0, остальные — по направлению */
     let best = null;
     for (let i = 0; i < n.deg; i++) for (let j = i + 1; j < n.deg; j++){ const d = Math.abs(wrap(n.arms[i].ang - n.arms[j].ang)); if (!best || d > best.d) best = {i, j, d}; }
@@ -742,7 +745,7 @@ function genRoads(){
     };
     const center = E.ok ? clip(E.pts, E.cum, s0, s1) : [ptAt(E.pts, E.cum, E.len / 2 - .6), ptAt(E.pts, E.cum, E.len / 2 + .6)];
     mk(A, B, E.ia, E.ib, center);
-    if (!E.ring) mk(B, A, E.ib, E.ia, rev(center));   /* по кольцу — только в одну сторону */
+    if (!E.oneWay) mk(B, A, E.ib, E.ia, rev(center));   /* по кольцу — только в одну сторону */
   }
   /* траектории через перекрёсток: из конца входящей полосы в начало выходящей (кривая Безье) */
   for (const n of NODES){
@@ -1751,7 +1754,7 @@ function buildWorld(){
   const road = [];
   for (const E of EDGES) strip(road, offset(E.pts, -H2), offset(E.pts, H2), 0);
   for (const n of NODES){
-    if (n.deg === 1){ const P = n.poly; road.push(P[0][0], 0, P[0][1], P[1][0], 0, P[1][1], n.x, 0, n.z); continue; }
+    if (n.deg === 1){ const P = n.poly; if (!P || P.length < 2) continue; road.push(P[0][0], 0, P[0][1], P[1][0], 0, P[1][1], n.x, 0, n.z); continue; }
     for (const C of CORNERS.filter(c => c.n === n)) for (let i = 1; i < C.inner.length; i++) road.push(n.x, 0, n.z, C.inner[i - 1][0], 0, C.inner[i - 1][1], C.inner[i][0], 0, C.inner[i][1]);
   }
   mesh(road, 0x6E7489);
@@ -1768,8 +1771,9 @@ function buildWorld(){
   const dash = [], solid = [], edge = [];
   for (const E of EDGES){
     const s0 = E.s0, s1 = E.s1; if (s1 - s0 < 2) continue;
+    if (['service','track'].includes(E.type)) continue;
     const c = clip(E.pts, E.cum, s0, s1);
-    if (!E.ring){
+    if (!E.oneWay){
       const push = (arr, p) => { for (let i = 1; i < p.length; i++) arr.push(new T.Vector3(p[i - 1][0], .03, p[i - 1][1]), new T.Vector3(p[i][0], .03, p[i][1])); };
       const la = E.a.deg >= 3 ? Math.min(M.solidLen, (s1 - s0) / 2) : 0, lb = E.b.deg >= 3 ? Math.min(M.solidLen, (s1 - s0) / 2) : 0;   /* перед перекрёстком — сплошная */
       if (la > .5) push(solid, clip(E.pts, E.cum, s0, s0 + la));
@@ -1813,7 +1817,7 @@ function buildWorld(){
     if (key.includes('R')){ g.beginPath(); g.moveTo(120, h / 2); g.quadraticCurveTo(170, h / 2, 170, h - 26); g.stroke(); head(170, h - 22, Math.PI / 2); }
   });
   for (const L of LANES){
-    const n = L.b; if (L.e.ring || n.deg < 3 || L.len < 9) continue;
+    const n = L.b; if (['service','track'].includes(L.e.type) || L.e.ring || n.deg < 3 || L.len < 9) continue;
     let key = '';
     for (let ao = 0; ao < n.deg; ao++){ const mv = n.mov[L.bi * n.deg + ao]; if (!mv || ao === L.bi) continue; key += mv.left ? 'L' : mv.right ? 'R' : 'S'; }
     key = ['S', 'L', 'R'].filter(k => key.includes(k)).join(''); if (!key) continue;
